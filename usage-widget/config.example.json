@@ -1,0 +1,15 @@
+{
+  "theme": "dark",
+  "font_path": "",
+  "gemini": {
+    "agy_path": "",
+    "group": ""
+  },
+  "muse": {
+    "command": "",
+    "manual": null
+  },
+  "publish": {
+    "gist_dir": ""
+  }
+}
