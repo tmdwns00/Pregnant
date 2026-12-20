@@ -2,7 +2,8 @@
   'use strict';
   const D = window.HA_DATA;
   const SH = window.HA_SHEET;
-  const KEY = 'howabout.data.v2';
+  const DR = window.HA_DIR;
+  const KEY = 'howabout.data.v3';
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -53,7 +54,11 @@
       if (q.weight && q.weight[a]) k *= q.weight[a];
       if (q.weightPer && Array.isArray(a)) k *= 1 + q.weightPer * Math.max(0, a.length - 1);
     });
-    if (p.sample && p.sample.issues.length >= 3) k *= 1.1;
+    // 해결사에게 맡기는 정리 작업이 많을수록, 고른 방향이 전문 도구일수록 범위가 올라간다
+    const plan = p.plan || { quick: {}, liked: [] };
+    const delegated = DR.quickFixes(p).filter((q) => !q.decide && plan.quick[q.id] !== 'self').length;
+    k *= 1 + 0.04 * delegated;
+    if (plan.liked.some((id) => (DR.byId(p.type, id) || {}).diy === 'pro')) k *= 1.1;
     const r = (n) => Math.round((n * k) / 10000) * 10000;
     return [r(t.base[0]), r(t.base[1])];
   }
@@ -66,6 +71,7 @@
       [t ? questionsOf(t).every((q) => hasAnswer(p.answers?.[q.id])) : false, '상황 질문에 모두 답하기'],
       [(p.goal || '').trim().length >= 10, '해결되면 어떤 모습인지 적기'],
       [(p.criteria || []).filter(Boolean).length >= 2, '완료 기준 2개 이상'],
+      [!!(p.plan && p.plan.liked.length), '마음에 드는 해결 방향 고르기'],
       [Array.isArray(p.budget) && p.budget[1] > 0 && !!p.deadline, '예산과 기한 정하기'],
     ];
     const done = checks.filter((x) => x[0]).length;
@@ -162,9 +168,10 @@
   }
 
   // ---------- 문제 등록 마법사 ----------
-  const STEPS = ['상황', '파일', '질문', '목표', '예산', '확인'];
+  const STEPS = ['상황', '파일', '질문', '방향', '목표', '예산', '확인'];
   function wizard() {
-    if (!S.draft) S.draft = { step: 0, type: '', symptom: '', title: '', answers: {}, goal: '', criteria: ['', ''], budget: null, deadline: '', sample: null };
+    if (!S.draft) S.draft = { step: 0, type: '', symptom: '', title: '', answers: {}, goal: '', criteria: ['', ''], budget: null, deadline: '', sample: null, plan: { quick: {}, liked: [] } };
+    if (!S.draft.plan) S.draft.plan = { quick: {}, liked: [] };
     const f = S.draft;
     const t = typ(f.type);
     const head = `
@@ -208,9 +215,11 @@
           }).join('')}</div>`;
         }).join('')}`;
     }
-    if (f.step === 3) {
+    if (f.step === 3) body = directionStep(f);
+    if (f.step === 4) {
       const fromSample = criteriaFromSample(f.sample);
-      const hints = [...new Set([...fromSample, ...t.criteria])];
+      const fromDir = f.plan.liked.map((id) => (DR.byId(f.type, id) || {}).criteria).filter(Boolean);
+      const hints = [...new Set([...fromDir, ...fromSample, ...t.criteria])];
       body = `
         <h1>해결되면 어떤 모습인가요?</h1>
         <label for="goal">해결된 모습</label>
@@ -218,11 +227,11 @@
         <label>완료 기준 <span class="small">— 결과물을 받으면 하나씩 확인하고 정산해요</span></label>
         <div id="crit">${f.criteria.map((v, i) => `<div class="row gap mb"><input data-ci="${i}" value="${esc(v)}" placeholder="숫자나 동작으로 확인할 수 있는 한 문장"><button class="small line" data-cdel="${i}" aria-label="삭제">✕</button></div>`).join('')}</div>
         <button class="small ghost" id="cadd">+ 기준 추가</button>
-        <p class="small muted mt">추천 기준 (누르면 추가)${fromSample.length ? ' · 🔍 표시는 파일 진단에서 나왔어요' : ''}</p>
-        <div class="chips">${hints.map((h) => `<button class="chip ${f.criteria.includes(h) ? 'on' : ''}" data-hint="${esc(h)}">${fromSample.includes(h) ? '🔍 ' : '+ '}${esc(h)}</button>`).join('')}</div>
+        <p class="small muted mt">추천 기준 (누르면 추가)${fromDir.length ? ' · 🧭 고른 방향' : ''}${fromSample.length ? ' · 🔍 파일 진단' : ''}</p>
+        <div class="chips">${hints.map((h) => `<button class="chip ${f.criteria.includes(h) ? 'on' : ''}" data-hint="${esc(h)}">${fromDir.includes(h) ? '🧭 ' : fromSample.includes(h) ? '🔍 ' : '+ '}${esc(h)}</button>`).join('')}</div>
         <p class="small muted mt">💡 "깔끔하게" 대신 "합계가 원본과 같다"처럼 확인할 수 있게 쓰면 분쟁이 없어요.</p>`;
     }
-    if (f.step === 4) {
+    if (f.step === 5) {
       const est = estimate(f);
       if (!f.budget) f.budget = est.slice();
       body = `
@@ -238,7 +247,7 @@
         <label>기한</label>
         <div class="chips">${['3일 안', '1주 안', '2주 안', '한 달 안', '여유 있어요'].map((o) => `<button class="chip ${f.deadline === o ? 'on' : ''}" data-dl="${o}">${o}</button>`).join('')}</div>`;
     }
-    if (f.step === 5) {
+    if (f.step === 6) {
       if (!f.title) {
         const first = (f.symptom.split(/[.\n!?]/)[0] || '').trim();
         f.title = first.length <= 40 ? first : first.slice(0, 40).replace(/\s+\S*$/, '') + '…';
@@ -262,6 +271,63 @@
         <button class="grow" id="next">${nextLabel}</button>
       </div>`;
     bindWizard(f);
+  }
+
+  // ---------- 해결 방향 ----------
+  const diyBadge = (k) => `<span class="badge ${DR.DIY[k][1]}">${DR.DIY[k][0]}</span>`;
+  function directionStep(f) {
+    const quick = DR.quickFixes(f);
+    const dirs = DR.directions(f);
+    const sum = DR.summary(f);
+    return `
+      <h1>이렇게 풀어볼 수 있어요</h1>
+      <p class="muted">${f.sample ? '파일 진단과 ' : ''}답변을 바탕으로 정리한 해결 방향이에요. 해결사에게 "이 방향이 좋아요"라고 미리 알려줄 수 있어요.</p>
+      ${sum ? `<div class="card soft summary">🧭 ${esc(sum)}</div>` : ''}
+
+      <h2 class="sec">직접 5분 해결 <span class="muted small">${quick.length ? `${quick.length}가지` : ''}</span></h2>
+      ${quick.length ? `<p class="small muted">직접 하면 해결사에게 맡길 일이 줄어 예산도 내려가요. ${f.answers.tool === '구글 시트' ? '구글 시트' : '엑셀'} 기준 안내예요.</p>` : `<p class="small muted">${f.sample ? '파일에서 직접 고칠 만한 문제는 찾지 못했어요.' : '파일을 올리면 중복·형식 문제처럼 직접 고칠 수 있는 것도 찾아드려요.'}</p>`}
+      ${quick.map((q) => {
+        const who = f.plan.quick[q.id] || (q.decide ? 'self' : 'solver');
+        return `
+        <details class="card quick">
+          <summary><span class="row between"><b>${esc(q.title)}</b><span class="badge ${q.level === '쉬움' ? 'mint' : q.level === '결정' ? 'accent' : 'warn'}">${q.level} · ${q.time}</span></span><span class="small muted">근거: ${esc(q.evidence)}</span></summary>
+          <ol class="small">${q.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
+          <p class="small note">💡 ${esc(q.caution)}</p>
+          ${q.decide ? '' : `<div class="seg mt" role="group"><button class="seg-btn ${who === 'self' ? 'on' : ''}" data-qf="${q.id}" data-who="self">직접 할게요</button><button class="seg-btn ${who === 'solver' ? 'on' : ''}" data-qf="${q.id}" data-who="solver">해결사에게 맡길게요</button></div>`}
+        </details>`;
+      }).join('')}
+
+      <h2 class="sec">핵심 해결 방향</h2>
+      <p class="small muted">잘 맞는 순서예요. 마음에 드는 방향을 2개까지 골라주세요. 다른 방법을 제안받아도 괜찮아요.</p>
+      ${dirs.map((d) => {
+        const liked = f.plan.liked.includes(d.id);
+        return `
+        <div class="card dir fit${d.fitLevel} ${liked ? 'liked' : ''}">
+          <div class="row between wrap gap"><span class="fit">${'●'.repeat(d.fitLevel)}${'○'.repeat(3 - d.fitLevel)} ${d.fitLabel}</span>${diyBadge(d.diy)}</div>
+          <h3 class="mt">${esc(d.title)}</h3>
+          <p class="small">${esc(d.how)}</p>
+          ${d.reasons.length ? `<ul class="reasons small">${d.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}
+          <div class="pc small"><div><b>좋은 점</b><ul>${d.pros.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div><div><b>아쉬운 점</b><ul>${d.cons.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div></div>
+          <div class="row wrap gap">${toolBadges(d.tools)}<span class="small muted">⏱ ${esc(d.effort)}</span></div>
+          <button class="${liked ? '' : 'line'} small block mt" data-like="${d.id}">${liked ? '✓ 이 방향 좋아요' : '이 방향 좋아요'}</button>
+        </div>`;
+      }).join('')}`;
+  }
+
+  function planView(p) {
+    if (!p.plan) return '';
+    const quick = DR.quickFixes(p).filter((q) => !q.decide);
+    const self = quick.filter((q) => p.plan.quick[q.id] === 'self');
+    const solver = quick.filter((q) => p.plan.quick[q.id] !== 'self');
+    const liked = p.plan.liked.map((id) => DR.byId(p.type, id)).filter(Boolean);
+    if (!liked.length && !quick.length) return '';
+    return `
+      <div class="card plan">
+        <h3>🧭 의뢰인이 고른 방향</h3>
+        ${liked.length ? liked.map((d) => `<p class="small"><b>${esc(d.title)}</b> ${toolBadges(d.tools)}</p>`).join('') : '<p class="small muted">아직 고른 방향이 없어요. 자유롭게 제안해 주세요.</p>'}
+        ${solver.length ? `<p class="small mt"><b>해결사 작업 범위에 포함</b></p><ul class="small">${solver.map((q) => `<li>${esc(q.title)}</li>`).join('')}</ul>` : ''}
+        ${self.length ? `<p class="small"><b>의뢰인이 직접 처리</b></p><ul class="small muted">${self.map((q) => `<li>${esc(q.title)}</li>`).join('')}</ul>` : ''}
+      </div>`;
   }
 
   // 샘플 파일 보기 (등록 중에는 가리기 켜고 끄기 가능)
@@ -334,6 +400,16 @@
       } else f.answers[q] = o;
       f.budget = null; persist(); wizard();
     }));
+    $$('[data-qf]', view).forEach((b) => b.addEventListener('click', () => {
+      f.plan.quick[b.dataset.qf] = b.dataset.who; f.budget = null; persist(); wizard();
+    }));
+    $$('[data-like]', view).forEach((b) => b.addEventListener('click', () => {
+      const id = b.dataset.like;
+      if (f.plan.liked.includes(id)) f.plan.liked = f.plan.liked.filter((x) => x !== id);
+      else if (f.plan.liked.length >= 2) return toast('방향은 2개까지 고를 수 있어요');
+      else f.plan.liked.push(id);
+      f.budget = null; persist(); wizard();
+    }));
     const goal = $('#goal');
     if (goal) goal.addEventListener('input', () => { f.goal = goal.value; persist(); });
     $$('[data-ci]', view).forEach((i) => i.addEventListener('input', () => { f.criteria[+i.dataset.ci] = i.value; persist(); }));
@@ -365,15 +441,15 @@
     $('#next').addEventListener('click', () => {
       if (f.step === 0 && !f.type) return toast('가장 가까운 유형을 골라주세요');
       if (f.step === 0 && f.symptom.trim().length < 10) return toast('상황을 조금 더 적어주세요');
-      if (f.step === 3 && f.criteria.filter((x) => x.trim()).length < 1) return toast('완료 기준을 하나 이상 적어주세요');
-      if (f.step === 4 && (!f.budget[1] || f.budget[0] > f.budget[1])) return toast('예산 범위를 확인해주세요');
-      if (f.step === 4 && !f.deadline) return toast('기한을 골라주세요');
+      if (f.step === 4 && f.criteria.filter((x) => x.trim()).length < 1) return toast('완료 기준을 하나 이상 적어주세요');
+      if (f.step === 5 && (!f.budget[1] || f.budget[0] > f.budget[1])) return toast('예산 범위를 확인해주세요');
+      if (f.step === 5 && !f.deadline) return toast('기한을 골라주세요');
       if (f.step < STEPS.length - 1) { f.step++; persist(); return wizard(); }
       if (!f.title.trim()) return toast('제목을 적어주세요');
       const p = {
         id: uid('p'), ownerId: 'me', type: f.type, createdAt: new Date().toISOString(), status: 'open',
         title: f.title.trim(), symptom: f.symptom.trim(), answers: f.answers, goal: f.goal.trim(),
-        criteria: f.criteria.map((x) => x.trim()).filter(Boolean), budget: f.budget, deadline: f.deadline, sample: f.sample, qa: [],
+        criteria: f.criteria.map((x) => x.trim()).filter(Boolean), budget: f.budget, deadline: f.deadline, sample: f.sample, plan: f.plan, qa: [],
       };
       S.problems.push(p); S.draft = null; rawSheet = null; S.role = 'requester'; save();
       toast('문제를 올렸어요. 제안이 오면 알려드릴게요');
@@ -400,6 +476,7 @@
           <span class="pill">⏱ ${esc(p.deadline || '-')}</span>
         </div>
       </div>
+      ${planView(p)}
       ${p.sample ? sampleView(p.sample, false) : ''}`;
   }
 
@@ -464,6 +541,23 @@
     const gs = p.answers.tool === '구글 시트';
     const issueCols = p.sample ? p.sample.issues.filter((i) => i.col).map((i) => `'${i.col}'`) : [];
     const fix = issueCols.length ? ` 파일 진단에서 나온 ${[...new Set(issueCols)].slice(0, 2).join('·')} 열 문제도 같이 정리합니다.` : '';
+    const dirs = DR.directions(p);
+    const likedDir = (p.plan?.liked || []).map((id) => dirs.find((d) => d.id === id)).filter(Boolean);
+    const picks = [...likedDir, ...dirs.filter((d) => !likedDir.includes(d))].slice(0, 2);
+    const solverFor = (d) => (d.tools.some((t) => ['gsheet', 'gas', 'looker'].includes(t)) ? 's1' : d.tools.some((t) => ['vba'].includes(t)) ? 's4' : d.tools.includes('python') ? 's3' : 's2');
+    const scope = DR.quickFixes(p).filter((q) => !q.decide && p.plan?.quick[q.id] !== 'self').map((q) => q.title);
+    if (picks.length === 2) {
+      picks.forEach((d, i) => S.proposals.push({
+        id: uid('x'), problemId: p.id, solverId: i === 1 && solverFor(d) === solverFor(picks[0]) ? (solverFor(d) === 's2' ? 's4' : 's2') : solverFor(d), createdAt: new Date().toISOString(), direction: d.id,
+        headline: `${d.title} 방식으로 풀면 어때요?`,
+        approach: `${d.how}${scope.length ? ` 진단에서 나온 ${scope.slice(0, 2).map((x) => `"${x}"`).join(', ')}도 작업 범위에 넣었어요.` : ''} "${crit}"를 포함해 완료 기준 ${p.criteria.length}개를 점검표로 드릴게요.`,
+        steps: ['파일 구조·예외 확인 (반나절)', `${d.title} 구성 (${d.effort.split(',')[0]})`, '지난 데이터로 검산', '사용법 영상 + 화상 설명'],
+        tools: d.tools.length ? d.tools : ['formula'], care: d.diy === 'pro' ? '1개월 무상 수정' : '2주 무상 수정',
+        price: round(mid * (i === 0 ? 0.9 : 1.05) * (d.diy === 'pro' ? 1.1 : 1)), days: d.diy === 'self' ? 3 : 6, demo: true,
+      }));
+      if (!p.qa.length) p.qa.push({ by: solverFor(picks[0]), q: p.sample ? '미리보기 말고 다른 시트(탭)도 있나요? 탭끼리 연결된 수식이 있는지 궁금해요.' : '실제 파일의 열 이름만이라도 알려주실 수 있나요?', a: '' });
+      return;
+    }
     const ideas = [
       {
         solverId: gs ? 's1' : 's2', tools: gs ? ['gsheet'] : ['formula', 'pivot'], care: '2주 무상 수정', k: 0.8, days: 3,
@@ -492,10 +586,12 @@
     const chosen = deal && deal.proposalId === x.id;
     const inBudget = x.price >= p.budget[0] * 0.8 && x.price <= p.budget[1] * 1.1;
     const hard = (x.tools || []).filter((id) => !tool(id).easy);
+    const match = (p.plan?.liked || []).map((id) => DR.byId(p.type, id)).find((d) => d && (x.direction === d.id || d.tools.some((t) => (x.tools || []).includes(t))));
     return `
       <div class="card proposal ${chosen ? 'chosen' : ''}">
         <div class="row between">${solverLine(x.solverId)}<span class="small muted">${ago(x.createdAt)}</span></div>
         <p class="howabout">${esc(x.headline)}</p>
+        ${match ? `<p><span class="badge accent">🧭 고른 방향과 같은 방식 · ${esc(match.title)}</span></p>` : ''}
         <p>${esc(x.approach)}</p>
         <ol class="small">${x.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
         <div class="row wrap gap">${toolBadges(x.tools)}</div>
@@ -604,6 +700,7 @@
       <a href="#/p/${p.id}" class="muted small">← 문제로</a>
       <h1>해결 방법 제안</h1>
       <div class="card soft"><b>${esc(p.title)}</b><p class="small muted">${esc(p.answers.tool || '')} · ${esc(p.answers.size || '')} · ${esc(p.answers.freq || '')}</p><p class="small muted">완료 기준: ${p.criteria.map(esc).join(' / ')}</p></div>
+      ${planView(p)}
       <label for="hl">한 줄 제안 — "이렇게 해보면 어때요?"</label>
       <input id="hl" placeholder="예: 파워쿼리로 폴더 합치기를 걸어두면 어때요?" maxlength="80">
       <label for="ap">어떻게 풀 건가요?</label>

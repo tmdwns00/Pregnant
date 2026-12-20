@@ -109,6 +109,7 @@ window.HA_DATA = {
           goal: '지점 파일을 폴더에 넣고 버튼 한 번 누르면 합친 표와 지점별 합계가 나왔으면 좋겠어요.',
           criteria: ['새 파일을 폴더에 넣으면 버튼 한 번으로 합쳐진다', '합친 합계가 원래 파일들의 합계와 1원도 다르지 않다', '양식이 조금 달라도 열 이름으로 맞춰 합쳐진다'],
           budget: [200000, 400000], deadline: '2주 안',
+          plan: { quick: { dup: 'solver', 'unit:금액': 'self', 'date:판매일': 'solver' }, liked: ['pq-folder'] },
           sample: {
             fileName: '강남점_11월.xlsx', rows: 1284, blankRate: 3, dup: 4,
             issues: [{ kind: 'dup', text: '완전히 같은 행이 4개 있어요' }, { kind: 'unit', col: '금액', text: "'금액' 열이 \"원·개\" 같은 글자 때문에 계산되지 않아요" }, { kind: 'date', col: '판매일', text: "'판매일' 열의 날짜 형식이 2가지로 섞여 있어요 (2024-01-31, 2024.01.31)" }],
@@ -124,7 +125,7 @@ window.HA_DATA = {
           answers: { tool: '엑셀', size: '수천 줄', freq: '매일', users: '나 혼자', items: '50~300개', source: ['쇼핑몰 주문 파일', '직접 입력'] },
           goal: '주문 파일을 붙여넣으면 옵션별 재고가 자동으로 줄고, 부족한 건 빨갛게 보였으면 해요.',
           criteria: ['입고·출고를 입력하면 현재 재고가 자동 계산된다', '안전 재고 아래로 떨어지면 빨간색으로 표시된다', '스마트스토어 주문 파일을 그대로 붙여넣어도 옵션별로 차감된다'],
-          budget: [250000, 450000], deadline: '한 달 안', qa: [],
+          budget: [250000, 450000], deadline: '한 달 안', qa: [], plan: { quick: {}, liked: ['import-orders', 'ledger'] },
         },
         {
           id: 'p3', ownerId: 'r2', type: 'formula', createdAt: d(20), status: 'open',
@@ -156,7 +157,7 @@ window.HA_DATA = {
       ],
       proposals: [
         {
-          id: 'x1', problemId: 'p1', solverId: 's2', createdAt: d(20), tools: ['pq', 'pivot'], care: '1개월 무상 수정',
+          id: 'x1', problemId: 'p1', solverId: 's2', createdAt: d(20), direction: 'pq-folder', tools: ['pq', 'pivot'], care: '1개월 무상 수정',
           headline: '파워쿼리로 "폴더에서 합치기"를 걸어두면 어때요?',
           approach: '엑셀에 들어 있는 파워쿼리로 지점 파일 폴더를 연결해 두면, 새 파일을 넣고 "모두 새로 고침"만 누르면 합쳐져요. 열 순서가 달라도 열 이름으로 맞추고, 금액의 "원"과 날짜 형식도 이 단계에서 정리합니다. 추가 프로그램이나 유지비가 없어요.',
           steps: ['지점 파일 3개 양식 비교 (반나절)', '폴더 합치기 + 정리 규칙 (2일)', '지점별 합계 피벗 + 원본 합계 검산표 (1일)', '사용법 화상 설명 30분 + 5분 영상'],

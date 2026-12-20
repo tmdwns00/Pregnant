@@ -146,3 +146,21 @@ table.sheet td.masked { color: var(--muted); background: repeating-linear-gradie
 .tool.easy { background: var(--mint-soft); color: var(--mint); }
 .files { list-style: none; padding: 8px 10px; background: var(--surface-2); border-radius: 10px; font-size: 14px; }
 .cmp td { vertical-align: top; }
+
+/* ---- 해결 방향 ---- */
+.summary { border-left: 4px solid var(--accent); font-size: 15px; }
+details.quick summary { list-style: none; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+details.quick summary::-webkit-details-marker { display: none; }
+details.quick summary b::after { content: " ▾"; color: var(--muted); font-weight: 400; }
+details.quick[open] summary b::after { content: " ▴"; }
+details.quick ol { margin-top: 10px; }
+.note { background: var(--surface-2); padding: 8px 10px; border-radius: 8px; }
+.dir.fit3 { border: 2px solid var(--accent); }
+.dir.fit0 { opacity: .75; }
+.dir.liked { background: var(--accent-soft); }
+.fit { font-size: 13px; font-weight: 700; color: var(--accent-strong); letter-spacing: 1px; }
+.reasons { list-style: none; padding: 0; margin: 6px 0; }
+.reasons li::before { content: "✓ "; color: var(--mint); font-weight: 700; }
+.pc { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 8px; }
+.pc ul { padding-left: 16px; margin: 2px 0; }
+.plan { border: 1px dashed var(--accent); }
