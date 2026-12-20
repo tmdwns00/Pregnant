@@ -164,3 +164,4 @@ details.quick ol { margin-top: 10px; }
 .pc { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 8px; }
 .pc ul { padding-left: 16px; margin: 2px 0; }
 .plan { border: 1px dashed var(--accent); }
+.ghostlink { background: var(--surface-2); color: var(--accent-strong); margin-top: 8px; }

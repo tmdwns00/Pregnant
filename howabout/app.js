@@ -134,6 +134,7 @@
         <div class="hero solver">
           <h1>이 시트, 고칠 수 있나요?</h1>
           <p>문제 카드에는 상황 정리, 개인정보를 가린 샘플, 완료 기준이 다 있어요. <b>"이렇게 해보면 어때요?"</b>로 제안하세요.</p>
+          <a class="small" href="solvers.html">해결사 사전 등록 안내 →</a>
         </div>` : `
         <div class="hero">
           <p class="eyebrow">엑셀·구글 시트 문제 해결</p>
@@ -783,6 +784,7 @@
         <li><b>대금 예치 후 원본 공유</b> — 원본 파일은 거래가 확정된 해결사에게만 보내요</li>
         <li><b>검수 후 정산</b> — 결과물로 완료 기준을 다 확인해야 정산돼요 (수수료 ${D.FEE_RATE * 100}%)</li>
       </ol>
+      <a class="btn block ghostlink" href="solvers.html">엑셀 잘하세요? 해결사 사전 등록 →</a>
       <h2 class="sec">왜 엑셀·데이터부터?</h2>
       <div class="card soft small">
         <p>• <b>검수하기 쉬움</b>: 합계·오류·중복처럼 숫자로 확인할 수 있어 완료 기준 분쟁이 적어요</p>
