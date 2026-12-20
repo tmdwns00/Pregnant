@@ -3,6 +3,8 @@
   'use strict';
   const D = window.HA_DATA;
   const KEY = 'howabout.solver-signups';
+  // 구글 시트 연결: solvers.html의 <meta name="ha-sheet-endpoint" content="…/exec">에 Apps Script 웹 앱 URL을 넣으면 켜진다
+  const ENDPOINT = (document.querySelector('meta[name="ha-sheet-endpoint"]')?.content || '').trim();
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const man = (n) => (n >= 10000 ? (Math.round(n / 1000) / 10).toLocaleString('ko-KR') + '만' : n.toLocaleString('ko-KR')) + '원';
@@ -65,6 +67,8 @@
     <div class="grid3">${FOUNDING.items.map(([a, b]) => `<div><b>${esc(a)}</b><p class="muted sm">${esc(b)}</p></div>`).join('')}</div>
     ${FOUNDING.draft ? '<p class="muted sm">사전 등록자 대상 혜택은 오픈 전에 확정해 안내드려요.</p>' : ''}`;
 
+  if (ENDPOINT) $('#f-note').textContent = '신청 내용은 하우어바웃 운영팀만 볼 수 있는 시트에 저장돼요.';
+
   // 개인정보 안내
   $('#privacy-toggle').addEventListener('click', () => { const p = $('#privacy'); p.hidden = !p.hidden; });
 
@@ -88,14 +92,31 @@
     if (v.link && !/^https?:\/\//.test(v.link)) return err('링크는 http:// 또는 https://로 시작해야 해요', f.link);
     if (!$('#f-agree').checked) return err('개인정보 수집·이용에 동의해주세요', $('#f-agree'));
     $('#f-err').textContent = '';
-    const list = load();
-    if (list.some((x) => x.contact.replace(/-/g, '') === v.contact.replace(/-/g, ''))) return err('이미 등록된 연락처예요');
-    list.push({ ...v, at: new Date().toISOString() });
-    localStorage.setItem(KEY, JSON.stringify(list));
-    f.hidden = true;
-    $('#done').hidden = false;
-    $('#done-msg').textContent = `${v.name}님, 검토 후 ${isEmail ? '이메일' : '문자'}로 연락드릴게요.${v.answer ? ' 남겨주신 제안도 잘 읽어볼게요.' : ''}`;
-    $('#done').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const done = () => {
+      f.hidden = true;
+      $('#done').hidden = false;
+      $('#done-msg').textContent = `${v.name}님, 검토 후 ${isEmail ? '이메일' : '문자'}로 연락드릴게요.${v.answer ? ' 남겨주신 제안도 잘 읽어볼게요.' : ''}`;
+      $('#done').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+    const keep = (sent) => { const l = load(); l.push({ ...v, at: new Date().toISOString(), sent }); localStorage.setItem(KEY, JSON.stringify(l)); };
+
+    // 구글 시트 연결 전(프로토타입): 이 브라우저에만 저장
+    if (!ENDPOINT) {
+      if (load().some((x) => x.contact.replace(/-/g, '') === v.contact.replace(/-/g, ''))) return err('이미 등록된 연락처예요');
+      keep(false); done(); return;
+    }
+
+    // 구글 시트로 전송 (Apps Script 웹 앱). text/plain 본문이라 사전 요청(CORS preflight) 없이 보낼 수 있다.
+    const btn = f.querySelector('[type=submit]');
+    btn.disabled = true; btn.textContent = '보내는 중…';
+    fetch(ENDPOINT, { method: 'POST', body: JSON.stringify({ ...v, agree: true, website: f.website.value }) })
+      .then((r) => r.json())
+      .then((res) => {
+        if (res.ok) { keep(true); done(); return; }
+        err(res.message || '저장하지 못했어요. 잠시 후 다시 시도해 주세요');
+      })
+      .catch(() => err('네트워크 문제로 보내지 못했어요. 잠시 후 다시 시도해 주세요'))
+      .finally(() => { btn.disabled = false; btn.textContent = '사전 등록하기'; });
   });
 
   // 운영자용: ?admin 으로 열면 이 브라우저에 저장된 신청 목록과 CSV 내보내기

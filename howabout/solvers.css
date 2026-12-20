@@ -159,3 +159,5 @@ details p { color: var(--muted); margin: 10px 0 0; }
 .hero-grid > *, .feature > *, .two > *, .calc > *, .grid3 > *, .types > * { min-width: 0; }
 .mock, .mini { max-width: 100%; }
 html, body { overflow-x: clip; }
+/* 봇 함정 칸: 화면과 스크린리더 모두에서 숨김 */
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }

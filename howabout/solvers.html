@@ -6,6 +6,8 @@
   <meta name="theme-color" content="#f6f7fb">
   <title>하우어바웃 해결사 모집 — 엑셀 잘하는 사람을 찾습니다</title>
   <meta name="description" content="견적 영업 말고 문제 풀기만. 정리된 엑셀 문제에 해결 방법으로 제안하고, 완료 기준을 맞추면 정산받는 하우어바웃 해결사를 모집합니다.">
+  <!-- 구글 시트 연결: Apps Script 웹 앱 URL(…/exec)을 content에 넣으세요. 비어 있으면 브라우저에만 저장(프로토타입). -->
+  <meta name="ha-sheet-endpoint" content="">
   <link rel="stylesheet" href="solvers.css">
 </head>
 <body>
@@ -201,6 +203,7 @@
           </div>
         </div>
         <form id="form" class="form" novalidate>
+          <div class="hp" aria-hidden="true"><label for="f-website">웹사이트</label><input id="f-website" name="website" tabindex="-1" autocomplete="off"></div>
           <label for="f-name">이름 또는 활동명 *</label>
           <input id="f-name" name="name" autocomplete="name" required maxlength="30">
           <label for="f-contact">연락처 (이메일 또는 휴대폰) *</label>
@@ -224,7 +227,7 @@
           </div>
           <p class="err" id="f-err" role="alert"></p>
           <button type="submit" class="btn block">사전 등록하기</button>
-          <p class="muted sm center">프로토타입: 신청 내용은 서버로 보내지지 않고 이 브라우저에만 저장돼요.</p>
+          <p class="muted sm center" id="f-note">프로토타입: 신청 내용은 서버로 보내지지 않고 이 브라우저에만 저장돼요.</p>
         </form>
         <div class="done" id="done" hidden>
           <span class="big">🙌</span>
