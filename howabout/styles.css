@@ -117,3 +117,32 @@ label { display: block; font-size: 14px; color: var(--muted); margin: 14px 0 6px
 #tabbar .ti { font-size: 20px; }
 #toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%) translateY(20px); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 12px; font-size: 14px; opacity: 0; pointer-events: none; transition: .25s; max-width: 90%; z-index: 10; }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* ---- 엑셀·데이터 버티컬 ---- */
+.center { text-align: center; }
+.eyebrow { font-size: 12px; font-weight: 700; color: var(--accent-strong); letter-spacing: .5px; margin: 0 0 2px; }
+.typelist { display: grid; gap: 8px; }
+.typeopt { justify-content: flex-start; text-align: left; white-space: normal; gap: 12px; background: var(--surface); color: var(--text); border: 1px solid var(--line); font-weight: 500; padding: 10px 14px; }
+.typeopt .big { font-size: 24px; }
+.typeopt.on { border: 2px solid var(--accent); background: var(--accent-soft); }
+.privacy { border: 1px dashed var(--accent); }
+.drop { display: flex; flex-direction: column; align-items: center; gap: 2px; border: 2px dashed var(--line); border-radius: var(--radius); padding: 20px; background: var(--surface); color: var(--text); cursor: pointer; margin: 12px 0; }
+.drop .big { font-size: 28px; }
+.drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.drop:focus-within { border-color: var(--accent); }
+.error { color: #c2413a; font-size: 14px; }
+.issues { padding-left: 0; list-style: none; font-size: 14px; }
+.issues li { padding: 6px 10px; margin-bottom: 4px; background: var(--warn-soft); border-radius: 8px; }
+.issues li::before { content: "⚠️ "; }
+.tablewrap { overflow-x: auto; margin: 6px -4px; }
+table.sheet { border-collapse: collapse; font-size: 12px; min-width: 100%; }
+table.sheet th, table.sheet td { border: 1px solid var(--line); padding: 4px 6px; white-space: nowrap; text-align: left; }
+table.sheet th { background: var(--surface-2); vertical-align: top; }
+table.sheet td.masked { color: var(--muted); background: repeating-linear-gradient(45deg, transparent 0 6px, var(--surface-2) 6px 8px); }
+.ctype { display: block; font-size: 10px; font-weight: 500; color: var(--muted); }
+.colbtn { min-height: 0; padding: 2px 6px; font-size: 12px; background: transparent; color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
+.colbtn.on { background: var(--accent-soft); border-color: var(--accent); }
+.tool { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--warn-soft); color: var(--warn); font-weight: 600; }
+.tool.easy { background: var(--mint-soft); color: var(--mint); }
+.files { list-style: none; padding: 8px 10px; background: var(--surface-2); border-radius: 10px; font-size: 14px; }
+.cmp td { vertical-align: top; }

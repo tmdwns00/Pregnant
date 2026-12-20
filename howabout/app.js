@@ -1,7 +1,8 @@
 (() => {
   'use strict';
   const D = window.HA_DATA;
-  const KEY = 'howabout.v1';
+  const SH = window.HA_SHEET;
+  const KEY = 'howabout.data.v2';
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -14,19 +15,25 @@
     return Math.round(m / 1440) + '일 전';
   };
   const uid = (p) => p + Math.random().toString(36).slice(2, 8);
-  const cat = (id) => D.categories.find((c) => c.id === id);
+  const typ = (id) => D.types.find((t) => t.id === id);
+  const questionsOf = (t) => [...D.common, ...(t ? t.questions : [])];
+  const tool = (id) => D.tools.find((t) => t.id === id) || { name: id };
   const user = (id) => D.users[id] || { name: '알 수 없음' };
+  const hasAnswer = (a) => (Array.isArray(a) ? a.length > 0 : !!(a && String(a).trim()));
 
   // ---------- 저장 ----------
+  const fresh = () => ({ role: 'requester', ...D.seed(), draft: null });
   let S = load();
   function load() {
     try {
       const s = JSON.parse(localStorage.getItem(KEY));
       if (s && s.problems) return s;
     } catch (e) { /* 새로 시작 */ }
-    return { role: 'requester', ...D.seed(), draft: null };
+    return fresh();
   }
   function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
+  // 원본 시트 분석 결과는 메모리에만 둔다 (가린 버전만 저장)
+  let rawSheet = null;
 
   const view = $('#view');
   function toast(msg) {
@@ -38,39 +45,50 @@
   }
 
   // ---------- 계산 ----------
-  // 질문 답에 따라 비슷한 문제의 거래 범위를 추정 (프로토타입용 가정치)
   function estimate(p) {
-    const c = cat(p.category);
+    const t = typ(p.type);
     let k = 1;
-    c.questions.forEach((q) => {
+    questionsOf(t).forEach((q) => {
       const a = p.answers?.[q.id];
       if (q.weight && q.weight[a]) k *= q.weight[a];
       if (q.weightPer && Array.isArray(a)) k *= 1 + q.weightPer * Math.max(0, a.length - 1);
     });
+    if (p.sample && p.sample.issues.length >= 3) k *= 1.1;
     const r = (n) => Math.round((n * k) / 10000) * 10000;
-    return [r(c.base[0]), r(c.base[1])];
+    return [r(t.base[0]), r(t.base[1])];
   }
 
-  // 문제 명확도: 해결사가 바로 제안할 수 있을 만큼 정리됐는지
   function clarity(p) {
-    const c = cat(p.category);
+    const t = typ(p.type);
     const checks = [
-      [(p.symptom || '').trim().length >= 30, '지금 겪는 상황을 30자 이상 적기'],
-      [c ? c.questions.every((q) => q.type === 'text' && /선택/.test(q.q) || hasAnswer(p.answers?.[q.id])) : false, '상황 질문에 모두 답하기'],
+      [(p.symptom || '').trim().length >= 30, '지금 상황을 30자 이상 적기'],
+      [!!p.sample, '샘플 파일 구조 보여주기 (개인정보는 가려져요)'],
+      [t ? questionsOf(t).every((q) => hasAnswer(p.answers?.[q.id])) : false, '상황 질문에 모두 답하기'],
       [(p.goal || '').trim().length >= 10, '해결되면 어떤 모습인지 적기'],
       [(p.criteria || []).filter(Boolean).length >= 2, '완료 기준 2개 이상'],
-      [Array.isArray(p.budget) && p.budget[1] > 0, '예산 범위 정하기'],
-      [!!p.deadline, '기한 정하기'],
+      [Array.isArray(p.budget) && p.budget[1] > 0 && !!p.deadline, '예산과 기한 정하기'],
     ];
     const done = checks.filter((x) => x[0]).length;
     return { score: Math.round((done / checks.length) * 100), missing: checks.filter((x) => !x[0]).map((x) => x[1]) };
   }
-  const hasAnswer = (a) => (Array.isArray(a) ? a.length > 0 : !!(a && String(a).trim()));
+
+  // 진단 결과에서 완료 기준 추천
+  function criteriaFromSample(s) {
+    if (!s) return [];
+    const out = [];
+    s.issues.forEach((i) => {
+      if (i.kind === 'dup') out.push('중복 행이 0건이 된다');
+      if (i.kind === 'mixed' || i.kind === 'unit') out.push(`'${i.col}' 열이 모두 숫자로 계산된다`);
+      if (i.kind === 'date') out.push(`'${i.col}' 열의 날짜 형식이 하나로 통일된다`);
+      if (i.kind === 'blank') out.push(`'${i.col}' 빈 칸을 채우거나 이유를 표시한다`);
+    });
+    return [...new Set(out)].slice(0, 3);
+  }
 
   const STATUS = {
     open: ['제안 받는 중', 'mint'],
     escrow: ['진행 중 (대금 예치됨)', 'blue'],
-    delivered: ['완료 확인 대기', 'warn'],
+    delivered: ['결과물 검수 중', 'warn'],
     done: ['해결 완료', 'gray'],
   };
   const badge = (s) => `<span class="badge ${STATUS[s][1]}">${STATUS[s][0]}</span>`;
@@ -78,14 +96,7 @@
   const proposalsOf = (pid) => S.proposals.filter((x) => x.problemId === pid);
 
   // ---------- 라우터 ----------
-  const routes = {
-    '': feed,
-    new: wizard,
-    p: detail,
-    propose: propose,
-    mine: mine,
-    about: about,
-  };
+  const routes = { '': feed, new: wizard, p: detail, propose, mine, about };
   function render() {
     const [name, id] = location.hash.replace(/^#\/?/, '').split('/');
     const fn = routes[name] || feed;
@@ -109,23 +120,25 @@
   function feed() {
     const solver = S.role === 'solver';
     const list = S.problems
-      .filter((p) => (feedFilter === 'all' || p.category === feedFilter))
+      .filter((p) => feedFilter === 'all' || p.type === feedFilter)
       .filter((p) => (solver ? p.status === 'open' : true))
       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     view.innerHTML = `
       ${solver ? `
         <div class="hero solver">
-          <h1>이런 문제를 풀 수 있나요?</h1>
-          <p>가격 경쟁이 아니라 <b>"이렇게 해보면 어때요?"</b> 해결 방법으로 제안하세요.</p>
+          <h1>이 시트, 고칠 수 있나요?</h1>
+          <p>문제 카드에는 상황 정리, 개인정보를 가린 샘플, 완료 기준이 다 있어요. <b>"이렇게 해보면 어때요?"</b>로 제안하세요.</p>
         </div>` : `
         <div class="hero">
-          <h1>어떤 문제가 있나요?</h1>
-          <p>서비스를 고르지 말고, 겪고 있는 문제를 적어주세요.<br>해결사들이 <b>"이렇게 해보면 어때요?"</b>로 답합니다.</p>
+          <p class="eyebrow">엑셀·구글 시트 문제 해결</p>
+          <h1>엑셀 때문에 퇴근이 늦어지나요?</h1>
+          <p>함수 이름을 몰라도 괜찮아요. 겪고 있는 상황과 파일을 올리면 해결사들이 <b>"이렇게 해보면 어때요?"</b>로 답합니다.</p>
           <a class="btn block" href="#/new">문제 올리기</a>
+          <p class="small muted center mt">파일은 내 브라우저에서만 읽고, 개인정보는 가린 뒤에 보여줘요</p>
         </div>`}
       <div class="chips scroll">
         <button class="chip ${feedFilter === 'all' ? 'on' : ''}" data-f="all">전체</button>
-        ${D.categories.map((c) => `<button class="chip ${feedFilter === c.id ? 'on' : ''}" data-f="${c.id}">${c.icon} ${c.name}</button>`).join('')}
+        ${D.types.map((t) => `<button class="chip ${feedFilter === t.id ? 'on' : ''}" data-f="${t.id}">${t.icon} ${t.short}</button>`).join('')}
       </div>
       <h2 class="sec">${solver ? '제안을 기다리는 문제' : '지금 올라온 문제'} <span class="muted">${list.length}</span></h2>
       ${list.map(problemCard).join('') || '<p class="muted empty">아직 문제가 없어요.</p>'}`;
@@ -133,28 +146,27 @@
   }
 
   function problemCard(p) {
-    const c = cat(p.category);
+    const t = typ(p.type);
     const n = proposalsOf(p.id).length;
-    const mineTag = p.ownerId === 'me' ? '<span class="badge accent">내 문제</span>' : '';
     return `
       <a class="card link" href="#/p/${p.id}">
-        <div class="row between small muted"><span>${c.icon} ${c.name}</span><span>${ago(p.createdAt)}</span></div>
+        <div class="row between small muted"><span>${t.icon} ${t.name}</span><span>${ago(p.createdAt)}</span></div>
         <h3>${esc(p.title)}</h3>
         <p class="clamp muted">${esc(p.symptom)}</p>
         <div class="row wrap gap">
-          ${badge(p.status)} ${mineTag}
-          <span class="small muted">예산 ${man(p.budget[0])}~${man(p.budget[1])}</span>
-          <span class="small muted">· 제안 ${n}</span>
+          ${badge(p.status)} ${p.ownerId === 'me' ? '<span class="badge accent">내 문제</span>' : ''}
+          ${p.sample ? `<span class="badge gray">📎 샘플 ${p.sample.rows.toLocaleString()}행</span>` : ''}
+          <span class="small muted">${man(p.budget[0])}~${man(p.budget[1])} · 제안 ${n}</span>
         </div>
       </a>`;
   }
 
   // ---------- 문제 등록 마법사 ----------
-  const STEPS = ['상황', '질문', '목표', '예산', '확인'];
+  const STEPS = ['상황', '파일', '질문', '목표', '예산', '확인'];
   function wizard() {
-    if (!S.draft) S.draft = { step: 0, category: '', symptom: '', title: '', answers: {}, goal: '', criteria: ['', ''], budget: null, deadline: '' };
+    if (!S.draft) S.draft = { step: 0, type: '', symptom: '', title: '', answers: {}, goal: '', criteria: ['', ''], budget: null, deadline: '', sample: null };
     const f = S.draft;
-    const c = cat(f.category);
+    const t = typ(f.type);
     const head = `
       <div class="row between"><a href="#/" class="muted small" id="wz-close">✕ 닫기</a><span class="muted small">${f.step + 1} / ${STEPS.length}</span></div>
       <div class="steps">${STEPS.map((s, i) => `<span class="${i <= f.step ? 'on' : ''}">${s}</span>`).join('')}</div>`;
@@ -162,22 +174,33 @@
 
     if (f.step === 0) {
       body = `
-        <h1>무엇이 불편한가요?</h1>
-        <p class="muted">원인이나 해결 방법은 몰라도 괜찮아요. 겪고 있는 상황만 적어주세요.</p>
-        <label>분야</label>
-        <div class="grid2">${D.categories.map((x) => `<button class="pick ${f.category === x.id ? 'on' : ''}" data-cat="${x.id}"><span class="big">${x.icon}</span>${x.name}</button>`).join('')}</div>
+        <h1>엑셀로 뭐가 힘든가요?</h1>
+        <p class="muted">함수 이름이나 해결 방법은 몰라도 돼요. 가장 가까운 것을 고르고 상황을 적어주세요.</p>
+        <div class="typelist">${D.types.map((x) => `
+          <button class="typeopt ${f.type === x.id ? 'on' : ''}" data-type="${x.id}">
+            <span class="big">${x.icon}</span><span><b>${x.name}</b><br><span class="small muted">${x.desc}</span></span>
+          </button>`).join('')}</div>
         <label for="symptom">지금 상황</label>
-        <textarea id="symptom" placeholder="${esc(c ? c.examples[0] : '예: 매일 아침 1시간씩 주문을 손으로 옮겨 적어요')}">${esc(f.symptom)}</textarea>
+        <textarea id="symptom" placeholder="${esc(t ? t.examples[0] : '예: 매달 지점 매출 파일을 손으로 합치는 데 하루가 걸려요')}">${esc(f.symptom)}</textarea>
         <p class="small muted" id="sym-count"></p>
-        ${c ? `<p class="small muted">다른 예: ${c.examples.map(esc).join(' / ')}</p>` : ''}`;
+        ${t ? `<p class="small muted">이런 식으로 적으면 돼요: ${t.examples.map((e) => `"${esc(e)}"`).join(' / ')}</p>` : ''}`;
     }
     if (f.step === 1) {
       body = `
+        <h1>파일을 보여주세요 <span class="muted small">(선택)</span></h1>
+        <p class="muted">해결사는 파일 구조를 봐야 정확히 제안할 수 있어요. 지금 쓰는 파일을 그대로 올려도 돼요.</p>
+        <div class="card soft small privacy">
+          🔒 파일은 <b>이 브라우저 안에서만</b> 읽어요. 어디에도 올라가지 않고, 해결사에게는 <b>열 이름·앞 5줄(개인정보 가림)·진단 결과</b>만 보여요.
+        </div>
+        <label class="drop" for="file"><input type="file" id="file" accept=".xlsx,.csv,.txt"><span class="big">📎</span><b>${f.sample ? '다른 파일로 바꾸기' : '엑셀(.xlsx)·CSV 파일 고르기'}</b><span class="small muted">첫 번째 시트를 읽어요</span></label>
+        <div id="sheet-out">${f.sample ? sampleView(f.sample, true) : ''}</div>`;
+    }
+    if (f.step === 2) {
+      body = `
         <h1>몇 가지만 물어볼게요</h1>
-        <p class="muted">해결사가 처음에 꼭 묻는 질문이에요. 미리 답하면 제안이 더 정확해져요.</p>
-        ${c.questions.map((q) => {
+        <p class="muted">해결사가 처음에 꼭 묻는 질문이에요. 미리 답하면 제안이 정확해지고 견적이 빨라져요.</p>
+        ${questionsOf(t).map((q) => {
           const a = f.answers[q.id];
-          if (q.type === 'text') return `<label>${esc(q.q)}</label><input data-q="${q.id}" value="${esc(a || '')}" placeholder="${esc(q.placeholder || '')}">`;
           const multi = q.type === 'multi';
           return `<label>${esc(q.q)}</label><div class="chips">${q.options.map((o) => {
             const on = multi ? (a || []).includes(o) : a === o;
@@ -185,25 +208,27 @@
           }).join('')}</div>`;
         }).join('')}`;
     }
-    if (f.step === 2) {
-      const hints = D.criteriaHints[f.category] || [];
+    if (f.step === 3) {
+      const fromSample = criteriaFromSample(f.sample);
+      const hints = [...new Set([...fromSample, ...t.criteria])];
       body = `
         <h1>해결되면 어떤 모습인가요?</h1>
         <label for="goal">해결된 모습</label>
-        <textarea id="goal" class="short" placeholder="예: 아침에 시트를 열면 포장 목록이 이미 정리되어 있으면 좋겠어요">${esc(f.goal)}</textarea>
-        <label>완료 기준 <span class="small">— 정산 전에 하나씩 확인해요</span></label>
-        <div id="crit">${f.criteria.map((v, i) => `<div class="row gap mb"><input data-ci="${i}" value="${esc(v)}" placeholder="확인할 수 있는 한 문장"><button class="small line" data-cdel="${i}" aria-label="삭제">✕</button></div>`).join('')}</div>
+        <textarea id="goal" class="short" placeholder="예: 파일을 폴더에 넣고 버튼 한 번 누르면 합계가 나왔으면 좋겠어요">${esc(f.goal)}</textarea>
+        <label>완료 기준 <span class="small">— 결과물을 받으면 하나씩 확인하고 정산해요</span></label>
+        <div id="crit">${f.criteria.map((v, i) => `<div class="row gap mb"><input data-ci="${i}" value="${esc(v)}" placeholder="숫자나 동작으로 확인할 수 있는 한 문장"><button class="small line" data-cdel="${i}" aria-label="삭제">✕</button></div>`).join('')}</div>
         <button class="small ghost" id="cadd">+ 기준 추가</button>
-        <p class="small muted mt">추천 기준 (누르면 추가)</p>
-        <div class="chips">${hints.map((h) => `<button class="chip" data-hint="${esc(h)}">+ ${esc(h)}</button>`).join('')}</div>`;
+        <p class="small muted mt">추천 기준 (누르면 추가)${fromSample.length ? ' · 🔍 표시는 파일 진단에서 나왔어요' : ''}</p>
+        <div class="chips">${hints.map((h) => `<button class="chip ${f.criteria.includes(h) ? 'on' : ''}" data-hint="${esc(h)}">${fromSample.includes(h) ? '🔍 ' : '+ '}${esc(h)}</button>`).join('')}</div>
+        <p class="small muted mt">💡 "깔끔하게" 대신 "합계가 원본과 같다"처럼 확인할 수 있게 쓰면 분쟁이 없어요.</p>`;
     }
-    if (f.step === 3) {
+    if (f.step === 4) {
       const est = estimate(f);
       if (!f.budget) f.budget = est.slice();
       body = `
         <h1>예산과 기한</h1>
         <div class="card soft">
-          <p class="small muted">답변으로 추정한 비슷한 문제의 거래 범위</p>
+          <p class="small muted">${t.name} · 답변${f.sample ? '·파일 진단' : ''}으로 추정한 비슷한 문제의 거래 범위</p>
           <p class="big-num">${man(est[0])} ~ ${man(est[1])}</p>
           <p class="small muted">프로토타입 가정치예요. 실제 서비스에서는 성사된 거래 데이터로 계산합니다.</p>
         </div>
@@ -211,9 +236,9 @@
         <div class="row gap"><input type="number" id="bmin" step="10000" min="0" value="${f.budget[0]}"><span>~</span><input type="number" id="bmax" step="10000" min="0" value="${f.budget[1]}"></div>
         <p class="small muted" id="bwarn"></p>
         <label>기한</label>
-        <div class="chips">${['1주 안', '2주 안', '한 달 안', '여유 있어요'].map((o) => `<button class="chip ${f.deadline === o ? 'on' : ''}" data-dl="${o}">${o}</button>`).join('')}</div>`;
+        <div class="chips">${['3일 안', '1주 안', '2주 안', '한 달 안', '여유 있어요'].map((o) => `<button class="chip ${f.deadline === o ? 'on' : ''}" data-dl="${o}">${o}</button>`).join('')}</div>`;
     }
-    if (f.step === 4) {
+    if (f.step === 5) {
       if (!f.title) {
         const first = (f.symptom.split(/[.\n!?]/)[0] || '').trim();
         f.title = first.length <= 40 ? first : first.slice(0, 40).replace(/\s+\S*$/, '') + '…';
@@ -226,23 +251,48 @@
         <div class="meter mt"><div style="width:${cl.score}%"></div></div>
         <p class="small"><b>명확도 ${cl.score}%</b> ${cl.score === 100 ? '— 해결사가 바로 제안할 수 있어요' : '— 더 채우면 제안이 정확해져요'}</p>
         ${cl.missing.length ? `<ul class="small muted">${cl.missing.map((m) => `<li>${m}</li>`).join('')}</ul>` : ''}
-        ${problemBody({ ...f })}`;
+        ${problemBody(f)}`;
     }
 
     const isLast = f.step === STEPS.length - 1;
+    const nextLabel = isLast ? '문제 올리기' : f.step === 1 && !f.sample ? '파일 없이 넘어가기' : '다음';
     view.innerHTML = `${head}${body}
       <div class="footer-bar row gap">
         ${f.step > 0 ? '<button class="ghost" id="prev">이전</button>' : ''}
-        <button class="grow" id="next">${isLast ? '문제 올리기' : '다음'}</button>
+        <button class="grow" id="next">${nextLabel}</button>
       </div>`;
-    bindWizard(f, c);
+    bindWizard(f);
   }
 
-  function bindWizard(f, c) {
+  // 샘플 파일 보기 (등록 중에는 가리기 켜고 끄기 가능)
+  function sampleView(s, editable) {
+    const canToggle = editable && rawSheet;
+    return `
+      <div class="card">
+        <div class="row between"><b>📎 ${esc(s.fileName)}</b><span class="small muted">${s.rows.toLocaleString()}행 · ${s.columns.length}열</span></div>
+        <h3 class="mt">자동 진단</h3>
+        ${s.issues.length ? `<ul class="issues">${s.issues.map((i) => `<li>${esc(i.text)}</li>`).join('')}</ul>` : '<p class="small muted">눈에 띄는 문제는 없어요. 구조만 해결사에게 보여줄게요.</p>'}
+        <p class="small muted">빈 칸 비율 ${s.blankRate}%</p>
+        <h3 class="mt">해결사에게 보이는 미리보기</h3>
+        ${canToggle ? '<p class="small muted">열 이름을 누르면 가리기를 켜고 끌 수 있어요.</p>' : ''}
+        <div class="tablewrap"><table class="sheet">
+          <thead><tr>${s.columns.map((c, i) => `<th>${canToggle ? `<button class="colbtn ${c.masked ? 'on' : ''}" data-mask="${i}">${c.masked ? '🔒 ' : ''}${esc(c.name)}</button>` : `${c.masked ? '🔒 ' : ''}${esc(c.name)}`}<span class="ctype">${c.piiLabel ? c.piiLabel : { number: '숫자', date: '날짜', text: '글자' }[c.type]}</span></th>`).join('')}</tr></thead>
+          <tbody>${s.preview.map((r) => `<tr>${r.map((v, i) => `<td class="${s.columns[i].masked ? 'masked' : ''}">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody>
+        </table></div>
+        ${s.columns.some((c) => c.masked) ? `<p class="small muted">🔒 ${s.columns.filter((c) => c.masked).map((c) => esc(c.name)).join(', ')} 열은 가려서 보여줘요.</p>` : ''}
+        ${editable ? '<button class="small line mt" id="sample-del">파일 빼기</button>' : ''}
+      </div>`;
+  }
+
+  function bindWizard(f) {
     const persist = () => save();
     $('#wz-close').addEventListener('click', () => toast('작성 중인 내용은 저장돼 있어요'));
-    $$('[data-cat]', view).forEach((b) => b.addEventListener('click', () => {
-      if (f.category !== b.dataset.cat) { f.category = b.dataset.cat; f.answers = {}; f.budget = null; f.criteria = ['', '']; }
+    $$('[data-type]', view).forEach((b) => b.addEventListener('click', () => {
+      if (f.type !== b.dataset.type) {
+        const keep = {};
+        D.common.forEach((q) => { if (f.answers[q.id]) keep[q.id] = f.answers[q.id]; });
+        f.type = b.dataset.type; f.answers = keep; f.budget = null; f.criteria = ['', ''];
+      }
       persist(); wizard();
     }));
     const sym = $('#symptom');
@@ -251,6 +301,31 @@
       sym.addEventListener('input', () => { f.symptom = sym.value; persist(); cnt(); });
       cnt();
     }
+    const file = $('#file');
+    if (file) file.addEventListener('change', async () => {
+      const fl = file.files[0];
+      if (!fl) return;
+      if (fl.size > 30 * 1024 * 1024) return toast('30MB 이하 파일만 읽을 수 있어요');
+      $('#sheet-out').innerHTML = '<p class="muted center">파일을 읽는 중…</p>';
+      try {
+        const { rows, totalRows } = await SH.read(fl);
+        if (rows.length < 2) throw new Error('내용이 거의 없는 파일이에요');
+        rawSheet = SH.analyze(rows, totalRows);
+        f.sample = SH.shareable(rawSheet, fl.name);
+        f.budget = null; persist(); wizard();
+        const pii = f.sample.columns.filter((c) => c.masked).length;
+        toast(pii ? `개인정보로 보이는 열 ${pii}개를 가렸어요` : '파일을 읽었어요');
+      } catch (e) {
+        $('#sheet-out').innerHTML = `<p class="error">${esc(e.message || '파일을 읽지 못했어요')}</p>`;
+      }
+    });
+    $$('[data-mask]', view).forEach((b) => b.addEventListener('click', () => {
+      const i = +b.dataset.mask;
+      rawSheet.columns[i].masked = !rawSheet.columns[i].masked;
+      f.sample = SH.shareable(rawSheet, f.sample.fileName); persist(); wizard();
+    }));
+    const sdel = $('#sample-del');
+    if (sdel) sdel.addEventListener('click', () => { f.sample = null; rawSheet = null; f.budget = null; persist(); wizard(); });
     $$('button[data-q]', view).forEach((b) => b.addEventListener('click', () => {
       const q = b.dataset.q, o = b.dataset.o;
       if (b.dataset.multi) {
@@ -259,7 +334,6 @@
       } else f.answers[q] = o;
       f.budget = null; persist(); wizard();
     }));
-    $$('input[data-q]', view).forEach((i) => i.addEventListener('input', () => { f.answers[i.dataset.q] = i.value; persist(); }));
     const goal = $('#goal');
     if (goal) goal.addEventListener('input', () => { f.goal = goal.value; persist(); });
     $$('[data-ci]', view).forEach((i) => i.addEventListener('input', () => { f.criteria[+i.dataset.ci] = i.value; persist(); }));
@@ -278,7 +352,7 @@
       const chk = () => {
         f.budget = [+bmin.value || 0, +bmax.value || 0]; persist();
         const est = estimate(f);
-        $('#bwarn').textContent = f.budget[1] < est[0] * 0.7 ? '추정 범위보다 많이 낮아요. 제안이 적게 올 수 있어요.' : f.budget[0] > f.budget[1] ? '최소가 최대보다 커요.' : '';
+        $('#bwarn').textContent = f.budget[0] > f.budget[1] ? '최소가 최대보다 커요.' : f.budget[1] < est[0] * 0.7 ? '추정 범위보다 많이 낮아요. 제안이 적게 올 수 있어요.' : '';
       };
       bmin.addEventListener('input', chk); bmax.addEventListener('input', chk); chk();
     }
@@ -289,33 +363,33 @@
     const prev = $('#prev');
     if (prev) prev.addEventListener('click', () => { f.step--; persist(); wizard(); });
     $('#next').addEventListener('click', () => {
-      if (f.step === 0 && !f.category) return toast('분야를 골라주세요');
+      if (f.step === 0 && !f.type) return toast('가장 가까운 유형을 골라주세요');
       if (f.step === 0 && f.symptom.trim().length < 10) return toast('상황을 조금 더 적어주세요');
-      if (f.step === 2 && f.criteria.filter((x) => x.trim()).length < 1) return toast('완료 기준을 하나 이상 적어주세요');
-      if (f.step === 3 && (!f.budget[1] || f.budget[0] > f.budget[1])) return toast('예산 범위를 확인해주세요');
-      if (f.step === 3 && !f.deadline) return toast('기한을 골라주세요');
+      if (f.step === 3 && f.criteria.filter((x) => x.trim()).length < 1) return toast('완료 기준을 하나 이상 적어주세요');
+      if (f.step === 4 && (!f.budget[1] || f.budget[0] > f.budget[1])) return toast('예산 범위를 확인해주세요');
+      if (f.step === 4 && !f.deadline) return toast('기한을 골라주세요');
       if (f.step < STEPS.length - 1) { f.step++; persist(); return wizard(); }
       if (!f.title.trim()) return toast('제목을 적어주세요');
       const p = {
-        id: uid('p'), ownerId: 'me', category: f.category, createdAt: new Date().toISOString(), status: 'open',
+        id: uid('p'), ownerId: 'me', type: f.type, createdAt: new Date().toISOString(), status: 'open',
         title: f.title.trim(), symptom: f.symptom.trim(), answers: f.answers, goal: f.goal.trim(),
-        criteria: f.criteria.map((x) => x.trim()).filter(Boolean), budget: f.budget, deadline: f.deadline, qa: [],
+        criteria: f.criteria.map((x) => x.trim()).filter(Boolean), budget: f.budget, deadline: f.deadline, sample: f.sample, qa: [],
       };
-      S.problems.push(p); S.draft = null; S.role = 'requester'; save();
+      S.problems.push(p); S.draft = null; rawSheet = null; S.role = 'requester'; save();
       toast('문제를 올렸어요. 제안이 오면 알려드릴게요');
       location.hash = '#/p/' + p.id;
     });
   }
 
   function problemBody(p) {
-    const c = cat(p.category);
-    const qa = c.questions.filter((q) => hasAnswer(p.answers?.[q.id])).map((q) => {
+    const t = typ(p.type);
+    const qa = questionsOf(t).filter((q) => hasAnswer(p.answers?.[q.id])).map((q) => {
       const a = p.answers[q.id];
-      return `<div class="kv"><span>${esc(q.q.replace(/\s*\(.*\)$/, ''))}</span><b>${esc(Array.isArray(a) ? a.join(', ') : a)}</b></div>`;
+      return `<div class="kv"><span>${esc(q.q.replace(/\s*\(.*\)$/, '').replace(/\?$/, ''))}</span><b>${esc(Array.isArray(a) ? a.join(', ') : a)}</b></div>`;
     }).join('');
     return `
       <div class="card">
-        <p class="small muted">${c.icon} ${c.name}</p>
+        <p class="small muted">${t.icon} ${t.name}</p>
         <h3>지금 상황</h3><p>${esc(p.symptom)}</p>
         ${qa ? `<h3 class="mt">상황 정리</h3>${qa}` : ''}
         ${p.goal ? `<h3 class="mt">해결된 모습</h3><p>${esc(p.goal)}</p>` : ''}
@@ -325,7 +399,8 @@
           <span class="pill">💰 ${p.budget ? `${man(p.budget[0])} ~ ${man(p.budget[1])}` : '-'}</span>
           <span class="pill">⏱ ${esc(p.deadline || '-')}</span>
         </div>
-      </div>`;
+      </div>
+      ${p.sample ? sampleView(p.sample, false) : ''}`;
   }
 
   // ---------- 문제 상세 ----------
@@ -347,7 +422,7 @@
       ${problemBody(p)}
 
       <h2 class="sec">해결사 질문 <span class="muted">${p.qa.length}</span></h2>
-      <p class="small muted">답변은 문제 카드에 함께 남아 다른 해결사도 봅니다.</p>
+      <p class="small muted">답변은 문제 카드에 남아 다른 해결사도 봅니다.</p>
       ${p.qa.map((x, i) => `
         <div class="card qa">
           <p><b>Q.</b> ${esc(x.q)} <span class="small muted">— ${esc(user(x.by).name)}</span></p>
@@ -381,39 +456,51 @@
     bindDeal(p);
   }
 
-  // 프로토타입 전용: 분야가 맞는 해결사들이 예산 안팎으로 제안을 보낸 것처럼 만든다
+  // 프로토타입 전용: 유형에 맞는 해결사 둘이 서로 다른 방식으로 제안한 것처럼 만든다
   function demoProposals(p) {
-    const c = cat(p.category);
-    const pool = Object.values(D.users).filter((u) => u.tags);
-    const fit = pool.filter((u) => u.tags.includes(p.category));
-    const solvers = [...fit, ...pool.filter((u) => !fit.includes(u))].slice(0, 2);
+    const mid = (p.budget[0] + p.budget[1]) / 2;
+    const round = (n) => Math.round(n / 10000) * 10000;
     const crit = p.criteria[0] || '완료 기준';
+    const gs = p.answers.tool === '구글 시트';
+    const issueCols = p.sample ? p.sample.issues.filter((i) => i.col).map((i) => `'${i.col}'`) : [];
+    const fix = issueCols.length ? ` 파일 진단에서 나온 ${[...new Set(issueCols)].slice(0, 2).join('·')} 열 문제도 같이 정리합니다.` : '';
     const ideas = [
-      { headline: `가장 급한 것부터 작게 풀어보면 어때요?`, approach: `"${p.title}" 문제는 전체를 한 번에 바꾸기보다 "${crit}"부터 먼저 맞추는 게 빨라요. 1차 결과를 보고 나머지 기준을 채우겠습니다.`, steps: ['현황 화상 미팅 (30분)', '1차 결과물', '나머지 기준 반영', '사용법 설명'], k: 0.8, days: 5 },
-      { headline: `처음부터 직접 관리할 수 있는 구조로 만들면 어때요?`, approach: `${c.name} 문제는 만든 뒤에 사장님이 직접 고칠 수 있어야 오래 갑니다. 완료 기준 ${p.criteria.length}개를 모두 맞추고, 운영 가이드 문서까지 드릴게요.`, steps: ['요구사항 정리', '제작', '완료 기준 점검표 공유', '운영 가이드 + 2주 무상 수정'], k: 1.05, days: 12 },
+      {
+        solverId: gs ? 's1' : 's2', tools: gs ? ['gsheet'] : ['formula', 'pivot'], care: '2주 무상 수정', k: 0.8, days: 3,
+        headline: '지금 파일 구조는 그대로 두고 수식만 바꾸면 어때요?',
+        approach: `새 프로그램을 배우지 않도록 지금 쓰시는 ${gs ? '구글 시트' : '엑셀'} 파일 안에서 해결해요. "${crit}"부터 맞추고, 입력하는 칸과 계산되는 칸을 색으로 나눠 실수를 막겠습니다.${fix}`,
+        steps: ['파일 구조 확인 (반나절)', '수식·검산표 (2일)', '사용법 5분 영상'],
+      },
+      {
+        solverId: gs ? 's3' : 's4', tools: gs ? ['gas'] : ['pq', 'vba'], care: '1개월 무상 수정', k: 1.1, days: 7,
+        headline: '버튼 한 번으로 끝나게 자동화하면 어때요?',
+        approach: `${p.answers.freq && p.answers.freq !== '한 번만' ? `${p.answers.freq} 반복되는 일이라` : '다시 생길 수 있는 일이라'} 손이 가는 단계를 아예 없애는 게 좋아요. 원본을 넣고 버튼 한 번이면 정리·계산까지 끝나게 만들고, 완료 기준 ${p.criteria.length}개를 점검표로 함께 드릴게요.${fix}`,
+        steps: ['요구사항·예외 상황 정리 (1일)', '자동화 (4일)', '지난 데이터로 검산 (1일)', '화상 설명 30분'],
+      },
     ];
-    solvers.forEach((u, i) => {
-      const it = ideas[i];
-      S.proposals.push({ id: uid('x'), problemId: p.id, solverId: u.id, createdAt: new Date().toISOString(), headline: it.headline, approach: it.approach, steps: it.steps, price: Math.round(((p.budget[0] + p.budget[1]) / 2) * it.k / 10000) * 10000, days: it.days, demo: true });
-    });
-    if (!p.qa.length) p.qa.push({ by: solvers[0].id, q: '지금 쓰시는 파일이나 화면을 캡처해서 보여주실 수 있나요?', a: '' });
+    ideas.forEach((it) => S.proposals.push({ id: uid('x'), problemId: p.id, solverId: it.solverId, createdAt: new Date().toISOString(), headline: it.headline, approach: it.approach, steps: it.steps, tools: it.tools, care: it.care, price: round(mid * it.k), days: it.days, demo: true }));
+    if (!p.qa.length) p.qa.push({ by: ideas[0].solverId, q: p.sample ? '미리보기 말고 다른 시트(탭)도 있나요? 탭끼리 연결된 수식이 있는지 궁금해요.' : '실제 파일의 열 이름만이라도 알려주실 수 있나요?', a: '' });
   }
 
   function solverLine(sid) {
     const u = user(sid);
     return sid === 'me' ? '<b>나</b> <span class="small muted">(내 제안)</span>' : `<b>${esc(u.name)}</b> <span class="small muted">★ ${u.rating} · 해결 ${u.solved}건</span>`;
   }
+  const toolBadges = (ids) => (ids || []).map((id) => `<span class="tool ${tool(id).easy ? 'easy' : ''}">${esc(tool(id).name)}</span>`).join('');
 
   function proposalCard(p, x, canPick, deal) {
     const chosen = deal && deal.proposalId === x.id;
     const inBudget = x.price >= p.budget[0] * 0.8 && x.price <= p.budget[1] * 1.1;
+    const hard = (x.tools || []).filter((id) => !tool(id).easy);
     return `
       <div class="card proposal ${chosen ? 'chosen' : ''}">
         <div class="row between">${solverLine(x.solverId)}<span class="small muted">${ago(x.createdAt)}</span></div>
         <p class="howabout">${esc(x.headline)}</p>
         <p>${esc(x.approach)}</p>
         <ol class="small">${x.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
-        <div class="row between wrap gap">
+        <div class="row wrap gap">${toolBadges(x.tools)}</div>
+        <p class="small muted mt">${hard.length ? `⚠️ ${hard.map((id) => tool(id).name).join('·')}는 나중에 직접 고치기 어려울 수 있어요` : '✅ 완성 후 직접 고치기 쉬운 도구예요'} · 사후 관리: ${esc(x.care || '없음')}</p>
+        <div class="row between wrap gap mt">
           <span><b>${won(x.price)}</b> <span class="small muted">· ${x.days}일</span> ${inBudget ? '' : '<span class="badge warn">예산 밖</span>'}</span>
           ${chosen ? '<span class="badge blue">선택한 제안</span>' : canPick && p.status === 'open' ? `<button class="small" data-pick="${x.id}">이 방법으로 하기</button>` : ''}
         </div>
@@ -423,48 +510,59 @@
   function compareTable(props) {
     return `
       <div class="card soft">
-        <table class="cmp">
-          <thead><tr><th>해결사</th><th>금액</th><th>기간</th><th>평점</th></tr></thead>
-          <tbody>${props.map((x) => { const u = user(x.solverId); return `<tr><td>${esc(x.solverId === 'me' ? '나' : u.name.split(' ').pop())}</td><td>${man(x.price)}</td><td>${x.days}일</td><td>${u.rating ? '★ ' + u.rating : '-'}</td></tr>`; }).join('')}</tbody>
-        </table>
-        <p class="small muted">가격만 보지 말고 각 제안의 방법을 읽어보세요.</p>
+        <div class="tablewrap"><table class="cmp">
+          <thead><tr><th>해결사</th><th>금액</th><th>기간</th><th>도구</th><th>사후 관리</th></tr></thead>
+          <tbody>${props.map((x) => { const u = user(x.solverId); return `<tr><td>${esc(x.solverId === 'me' ? '나' : u.name.split(' ').pop())}<br><span class="small muted">${u.rating ? '★ ' + u.rating : ''}</span></td><td>${man(x.price)}</td><td>${x.days}일</td><td class="small">${(x.tools || []).map((id) => esc(tool(id).name)).join(', ')}</td><td class="small">${esc(x.care || '없음')}</td></tr>`; }).join('')}</tbody>
+        </table></div>
+        <p class="small muted">가격만 보지 말고, 완성 후 <b>직접 고칠 수 있는 도구인지</b>도 보세요.</p>
       </div>`;
   }
 
   // ---------- 거래 (에스크로) ----------
   function pick(p, propId) {
     const x = S.proposals.find((y) => y.id === propId);
-    const fee = Math.round(x.price * D.FEE_RATE);
     const ok = confirm(`${user(x.solverId).name}님의 제안으로 진행할까요?\n\n결제 금액 ${won(x.price)}은 하우어바웃이 보관하고, 완료 기준을 모두 확인한 뒤에 해결사에게 정산됩니다.\n(프로토타입: 실제 결제는 일어나지 않아요)`);
     if (!ok) return;
-    S.deals.push({ problemId: p.id, proposalId: x.id, solverId: x.solverId, amount: x.price, fee, status: 'escrow', checked: p.criteria.map(() => false), startedAt: new Date().toISOString(), rating: 0 });
-    p.status = 'escrow'; save(); detail(p.id); toast('대금을 예치했어요. 해결사에게 시작을 알렸어요');
+    S.deals.push({ problemId: p.id, proposalId: x.id, solverId: x.solverId, amount: x.price, fee: Math.round(x.price * D.FEE_RATE), status: 'escrow', checked: p.criteria.map(() => false), startedAt: new Date().toISOString(), rating: 0, files: [] });
+    p.status = 'escrow'; save(); detail(p.id); toast('대금을 예치했어요. 이제 원본 파일을 해결사와 공유하세요');
+  }
+
+  function deliverables(p, x) {
+    const base = (p.sample?.fileName || p.title.slice(0, 12)).replace(/\.(xlsx|csv|txt)$/i, '');
+    const ext = (x.tools || []).includes('vba') ? 'xlsm' : 'xlsx';
+    const out = [(x.tools || []).some((t) => t === 'gsheet' || t === 'gas') ? `구글 시트 링크: ${base}_완성본` : `${base}_완성본.${ext}`, '검산표 (원본 합계 vs 결과 합계)', '사용법 영상 5분'];
+    if (p.type === 'clean') out.splice(1, 0, '변경 내역 시트');
+    return out;
   }
 
   function dealPanel(p, d) {
     const x = S.proposals.find((y) => y.id === d.proposalId);
     const isOwner = p.ownerId === 'me';
     const iAmSolver = d.solverId === 'me';
-    const steps = [['escrow', '대금 예치'], ['delivered', '완료 제출'], ['done', '확인·정산']];
+    const steps = [['escrow', '대금 예치'], ['delivered', '결과물 제출'], ['done', '검수·정산']];
     const idx = steps.findIndex((s) => s[0] === d.status);
     let action = '';
     if (d.status === 'escrow') {
-      if (iAmSolver && S.role === 'solver') action = '<button class="block" id="deliver">완료 제출하기</button>';
-      else if (isOwner) action = `<p class="small muted">${esc(user(d.solverId).name)}님이 작업 중이에요.</p><button class="small line" id="deliver">데모: 해결사가 완료 제출</button>`;
+      if (iAmSolver && S.role === 'solver') action = '<p class="small muted">작업이 끝나면 결과물을 제출하세요. 검산표를 함께 내면 검수가 빨라요.</p><button class="block" id="deliver">결과물 제출하기</button>';
+      else if (isOwner) action = `<p class="small">🔐 이제 <b>원본 파일</b>을 해결사에게 보내세요. 대금이 예치된 거래에서만 원본 공유를 권해요.</p><p class="small muted">${esc(user(d.solverId).name)}님이 작업 중이에요.</p><button class="small line" id="deliver">데모: 해결사가 결과물 제출</button>`;
     }
+    const files = d.files && d.files.length ? `<ul class="files">${d.files.map((f) => `<li>📄 ${esc(f)}</li>`).join('')}</ul>` : '';
     if (d.status === 'delivered' && isOwner && S.role === 'requester') {
       const all = d.checked.every(Boolean);
       action = `
-        <p class="small">완료 기준을 하나씩 확인해주세요. 모두 확인되면 정산할 수 있어요.</p>
+        <p class="small"><b>받은 결과물</b></p>${files}
+        <p class="small">파일을 열어 완료 기준을 하나씩 확인해주세요. 모두 확인되면 정산할 수 있어요.</p>
         <ul class="checklist">${p.criteria.map((c, i) => `<li><label class="ck"><input type="checkbox" data-ck="${i}" ${d.checked[i] ? 'checked' : ''}> ${esc(c)}</label></li>`).join('')}</ul>
         <div class="row gap"><button class="ghost" id="rework">수정 요청</button><button class="grow" id="approve" ${all ? '' : 'disabled'}>확인하고 정산하기</button></div>`;
     }
-    if (d.status === 'delivered' && iAmSolver && S.role === 'solver') action = '<p class="small muted">의뢰인이 완료 기준을 확인하고 있어요.</p>';
+    if (d.status === 'delivered' && iAmSolver && S.role === 'solver') action = `${files}<p class="small muted">의뢰인이 완료 기준을 확인하고 있어요.</p>`;
     if (d.status === 'done') {
       action = `
+        ${files}
         <div class="kv"><span>결제 금액</span><b>${won(d.amount)}</b></div>
         <div class="kv"><span>수수료 (${D.FEE_RATE * 100}%)</span><b>-${won(d.fee)}</b></div>
         <div class="kv"><span>해결사 정산액</span><b>${won(d.amount - d.fee)}</b></div>
+        <p class="small muted">사후 관리: ${esc(x.care || '없음')}</p>
         ${isOwner && S.role === 'requester' ? `<p class="small mt">해결사를 평가해주세요</p><div class="stars">${[1, 2, 3, 4, 5].map((n) => `<button class="star ${n <= d.rating ? 'on' : ''}" data-star="${n}" aria-label="${n}점">★</button>`).join('')}</div>` : ''}`;
     }
     return `
@@ -480,7 +578,10 @@
     if (!d) return;
     const rer = () => detail(p.id);
     const dv = $('#deliver');
-    if (dv) dv.addEventListener('click', () => { d.status = 'delivered'; p.status = 'delivered'; save(); rer(); toast('완료가 제출됐어요'); });
+    if (dv) dv.addEventListener('click', () => {
+      d.files = deliverables(p, S.proposals.find((y) => y.id === d.proposalId));
+      d.status = 'delivered'; p.status = 'delivered'; save(); rer(); toast('결과물이 제출됐어요');
+    });
     $$('[data-ck]', view).forEach((c) => c.addEventListener('change', () => { d.checked[+c.dataset.ck] = c.checked; save(); rer(); }));
     const rw = $('#rework');
     if (rw) rw.addEventListener('click', () => {
@@ -498,22 +599,37 @@
   function propose(id) {
     const p = S.problems.find((x) => x.id === id);
     if (!p) { location.hash = '#/'; return; }
+    const sel = { tools: [], care: '2주 무상 수정' };
     view.innerHTML = `
       <a href="#/p/${p.id}" class="muted small">← 문제로</a>
       <h1>해결 방법 제안</h1>
-      <div class="card soft"><b>${esc(p.title)}</b><p class="small muted">완료 기준: ${p.criteria.map(esc).join(' / ')}</p></div>
+      <div class="card soft"><b>${esc(p.title)}</b><p class="small muted">${esc(p.answers.tool || '')} · ${esc(p.answers.size || '')} · ${esc(p.answers.freq || '')}</p><p class="small muted">완료 기준: ${p.criteria.map(esc).join(' / ')}</p></div>
       <label for="hl">한 줄 제안 — "이렇게 해보면 어때요?"</label>
-      <input id="hl" placeholder="예: 붙여넣기 한 번으로 끝나는 시트를 먼저 만들면 어때요?" maxlength="80">
+      <input id="hl" placeholder="예: 파워쿼리로 폴더 합치기를 걸어두면 어때요?" maxlength="80">
       <label for="ap">어떻게 풀 건가요?</label>
-      <textarea id="ap" placeholder="원인을 어떻게 보는지, 어떤 방법으로 풀지, 왜 이 방법이 맞는지"></textarea>
+      <textarea id="ap" placeholder="원인을 어떻게 보는지, 어떤 방법으로 풀지, 의뢰인이 완성 후 무엇을 하면 되는지"></textarea>
+      <label>쓸 도구 (여러 개 선택)</label>
+      <div class="chips" id="tools">${D.tools.map((t) => `<button class="chip" data-tool="${t.id}">${t.name}${t.easy ? '' : ' ⚙️'}</button>`).join('')}</div>
+      <p class="small muted">⚙️ 표시는 의뢰인이 직접 고치기 어려운 도구예요.${p.answers.users ? ` 이 파일은 "${esc(p.answers.users)}"가 써요.` : ''}</p>
       <label for="st">진행 단계 (한 줄에 하나)</label>
-      <textarea id="st" class="short" placeholder="현황 확인 (1일)\n제작 (3일)\n사용법 설명"></textarea>
+      <textarea id="st" class="short" placeholder="파일 구조 확인 (반나절)\n수식·자동화 (2일)\n검산표 + 사용법 영상"></textarea>
+      <label>사후 관리</label>
+      <div class="chips" id="care">${D.care.map((c) => `<button class="chip ${sel.care === c ? 'on' : ''}" data-care="${c}">${c}</button>`).join('')}</div>
       <div class="row gap">
         <div class="grow"><label for="pr">금액 (원)</label><input id="pr" type="number" step="10000" min="0" value="${Math.round((p.budget[0] + p.budget[1]) / 2 / 10000) * 10000}"></div>
-        <div class="grow"><label for="dy">기간 (일)</label><input id="dy" type="number" min="1" value="7"></div>
+        <div class="grow"><label for="dy">기간 (일)</label><input id="dy" type="number" min="1" value="5"></div>
       </div>
       <p class="small muted" id="payout"></p>
       <div class="footer-bar"><button class="block" id="send">제안 보내기</button></div>`;
+    $$('[data-tool]', view).forEach((b) => b.addEventListener('click', () => {
+      const t = b.dataset.tool;
+      sel.tools = sel.tools.includes(t) ? sel.tools.filter((x) => x !== t) : [...sel.tools, t];
+      b.classList.toggle('on', sel.tools.includes(t));
+    }));
+    $$('[data-care]', view).forEach((b) => b.addEventListener('click', () => {
+      sel.care = b.dataset.care;
+      $$('[data-care]', view).forEach((x) => x.classList.toggle('on', x === b));
+    }));
     const pr = $('#pr');
     const pay = () => { const v = +pr.value || 0; $('#payout').textContent = `의뢰인 예산 ${man(p.budget[0])}~${man(p.budget[1])} · 선택되면 수수료 ${D.FEE_RATE * 100}% 제외 ${won(v * (1 - D.FEE_RATE))} 정산`; };
     pr.addEventListener('input', pay); pay();
@@ -522,7 +638,8 @@
       const steps = $('#st').value.split('\n').map((s) => s.trim()).filter(Boolean);
       if (!headline) return toast('한 줄 제안을 적어주세요');
       if (approach.length < 20) return toast('해결 방법을 조금 더 적어주세요');
-      S.proposals.push({ id: uid('x'), problemId: p.id, solverId: 'me', createdAt: new Date().toISOString(), headline, approach, steps, price: +pr.value || 0, days: +$('#dy').value || 1 });
+      if (!sel.tools.length) return toast('쓸 도구를 하나 이상 골라주세요');
+      S.proposals.push({ id: uid('x'), problemId: p.id, solverId: 'me', createdAt: new Date().toISOString(), headline, approach, steps, tools: sel.tools, care: sel.care, price: +pr.value || 0, days: +$('#dy').value || 1 });
       save(); toast('제안을 보냈어요'); location.hash = '#/p/' + p.id;
     });
   }
@@ -548,7 +665,7 @@
       <button class="line block mt" id="reset">데모 데이터 초기화</button>`;
     $('#reset').addEventListener('click', () => {
       if (!confirm('모든 데모 데이터를 처음 상태로 되돌릴까요?')) return;
-      S = { role: 'requester', ...D.seed(), draft: null }; save(); render(); toast('초기화했어요');
+      S = fresh(); rawSheet = null; save(); render(); toast('초기화했어요');
     });
   }
 
@@ -557,23 +674,30 @@
     view.innerHTML = `
       <h1>하우어바웃은요</h1>
       <div class="card">
-        <p class="howabout">서비스를 고르지 말고, 문제를 올리세요.</p>
-        <p>숨고·크몽은 <b>"누가 무엇을 파는지"</b>에서 시작합니다. 하우어바웃은 <b>"내가 무엇 때문에 힘든지"</b>에서 시작합니다. 해결사는 가격표가 아니라 해결 방법으로 경쟁합니다.</p>
+        <p class="howabout">엑셀 문제를 올리면, 해결 방법이 옵니다.</p>
+        <p>함수 이름을 몰라서 검색도 못 하는 문제, 재능마켓에서 "엑셀 작업"을 사기엔 뭘 사야 할지 모르는 문제를 위한 곳이에요. 해결사는 가격표가 아니라 <b>해결 방법</b>으로 경쟁합니다.</p>
       </div>
       <h2 class="sec">흐름</h2>
       <ol class="flow">
-        <li><b>문제 정리</b> — 분야별 질문지가 막연한 불편을 문제 카드로 바꿔요 (명확도 점수)</li>
-        <li><b>완료 기준</b> — 등록할 때 "무엇이 되면 끝인지"를 미리 정해요</li>
-        <li><b>How about 제안</b> — 해결사가 한 줄 제안 + 방법 + 단계 + 금액으로 답해요</li>
-        <li><b>대금 예치</b> — 고르면 대금을 하우어바웃이 보관해요</li>
-        <li><b>기준 확인 후 정산</b> — 완료 기준을 다 체크해야 해결사에게 정산돼요 (수수료 ${D.FEE_RATE * 100}%)</li>
+        <li><b>상황 적기</b> — 5가지 유형 중 하나를 고르고 겪는 일을 적어요</li>
+        <li><b>파일 진단</b> — 파일을 올리면 중복·빈 칸·섞인 형식을 찾아주고, 개인정보는 가려서 구조만 보여줘요</li>
+        <li><b>완료 기준</b> — "합계가 원본과 같다"처럼 확인할 수 있는 기준을 미리 정해요 (진단 결과에서 추천)</li>
+        <li><b>How about 제안</b> — 해결 방법·도구·사후 관리·금액을 비교해 골라요</li>
+        <li><b>대금 예치 후 원본 공유</b> — 원본 파일은 거래가 확정된 해결사에게만 보내요</li>
+        <li><b>검수 후 정산</b> — 결과물로 완료 기준을 다 확인해야 정산돼요 (수수료 ${D.FEE_RATE * 100}%)</li>
       </ol>
-      <h2 class="sec">이 프로토타입의 가정</h2>
+      <h2 class="sec">왜 엑셀·데이터부터?</h2>
       <div class="card soft small">
-        <p>• 첫 분야: 소상공인·1인 사업자의 업무 문제 (데이터, 자동화, 웹, 마케팅)</p>
-        <p>• 거래 단위: 문제 하나를 끝까지 해결하는 1회성 거래</p>
-        <p>• 콜드 스타트: 해결사를 먼저 소수 모집하고, 의뢰인 문제는 운영자가 함께 정리</p>
-        <p>• 결제·로그인·서버는 없어요. 데이터는 이 브라우저에만 저장됩니다.</p>
+        <p>• <b>검수하기 쉬움</b>: 합계·오류·중복처럼 숫자로 확인할 수 있어 완료 기준 분쟁이 적어요</p>
+        <p>• <b>문제 정의가 어려움</b>: 의뢰인은 "VLOOKUP"을 몰라도 "합치는 데 하루 걸린다"는 알아요. 하우어바웃이 그 사이를 메워요</p>
+        <p>• <b>반복 수요</b>: 매월·매주 반복되는 일이라 자동화 가치가 분명하고, 사후 관리로 재거래가 생겨요</p>
+        <p>• <b>파일이 곧 문제 설명</b>: 파일 진단으로 설명 부담을 줄일 수 있어요</p>
+      </div>
+      <h2 class="sec">프로토타입의 한계</h2>
+      <div class="card soft small">
+        <p>• 결제·로그인·서버·실제 파일 전송은 없어요. 데이터는 이 브라우저에만 저장돼요.</p>
+        <p>• .xlsx는 첫 번째 시트만, 최대 2,000행까지 진단해요. 예전 .xls는 못 읽어요.</p>
+        <p>• 개인정보 감지는 열 이름·값 형태로 추정해요. 공유 전에 미리보기를 꼭 확인하세요.</p>
       </div>`;
   }
 
