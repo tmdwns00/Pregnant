@@ -86,7 +86,7 @@
     const err = (m, el) => { $('#f-err').textContent = m; if (el) el.focus(); return false; };
     if (!v.name) return err('이름 또는 활동명을 적어주세요', f.name);
     const isEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.contact);
-    const isPhone = /^01\d-?\d{3,4}-?\d{4}$/.test(v.contact);
+    const isPhone = /^01\d[- ]?\d{3,4}[- ]?\d{4}$/.test(v.contact); // 010 1234 5678처럼 띄어 써도 받는다
     if (!isEmail && !isPhone) return err('이메일 또는 휴대폰 번호를 확인해주세요', f.contact);
     if (!v.tools.length) return err('다룰 수 있는 도구를 하나 이상 골라주세요');
     if (v.link && !/^https?:\/\//.test(v.link)) return err('링크는 http:// 또는 https://로 시작해야 해요', f.link);
@@ -102,7 +102,8 @@
 
     // 구글 시트 연결 전(프로토타입): 이 브라우저에만 저장
     if (!ENDPOINT) {
-      if (load().some((x) => x.contact.replace(/-/g, '') === v.contact.replace(/-/g, ''))) return err('이미 등록된 연락처예요');
+      const key = (c) => (c.includes('@') ? c.toLowerCase() : c.replace(/\D/g, '')); // Code.gs contactKey_와 같은 기준
+      if (load().some((x) => key(x.contact) === key(v.contact))) return err('이미 등록된 연락처예요');
       keep(false); done(); return;
     }
 

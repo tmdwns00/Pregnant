@@ -121,3 +121,4 @@ python3 -m http.server 8000
 - `directions.js` — 직접 해결 안내, 유형별 해결 방향 후보와 적합도 규칙
 - `data.js` — 문제 유형·질문지·완료 기준·도구, 샘플 해결사·문제·제안
 - `styles.css` — 스타일 (다크 모드 포함)
+- `tests/` — 자동 테스트 (`node howabout/tests/run.js`, 외부 의존성 없음·브라우저 묶음은 Playwright 사용). 결과는 `docs/05-test-results.md`

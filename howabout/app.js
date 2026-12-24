@@ -25,6 +25,8 @@
   // ---------- 저장 ----------
   const fresh = () => ({ role: 'requester', ...D.seed(), draft: null });
   let S = load();
+  // 랜딩의 "해결사 화면 미리 써보기"(index.html?role=solver)로 들어오면 해결사 화면으로 연다
+  if (new URLSearchParams(location.search).get('role') === 'solver') S.role = 'solver';
   function load() {
     try {
       const s = JSON.parse(localStorage.getItem(KEY));

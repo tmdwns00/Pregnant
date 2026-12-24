@@ -70,7 +70,8 @@
         else if (t === 'b') val = v === '1' ? 'TRUE' : 'FALSE';
         row[i >= 0 ? i : row.length] = val;
       }
-      rows.push(Array.from(row, (x) => x ?? ''));
+      const vals = Array.from(row, (x) => x ?? '');
+      if (vals.some((x) => String(x).trim() !== '')) rows.push(vals); // 서식만 있는 빈 행은 버린다 (CSV와 같은 기준)
     }
     return { sheetNames: sheets.map((s) => s.name), rows, totalRows: rowsEl.length };
   }
@@ -118,7 +119,8 @@
     { kind: 'email', label: '이메일', head: /메일|email/i, val: /^[^@\s]+@[^@\s]+\.[^@\s]+$/ },
     { kind: 'account', label: '계좌번호', head: /계좌|account/i, val: null },
     { kind: 'addr', label: '주소', head: /주소|address/i, val: /(시|도)\s.+(구|군|시)\s/ },
-    { kind: 'name', label: '이름', head: /^(이름|성명|고객명?|회원명?|수강생|학생명?|주문자|받는\s?분|수령인|담당자|name)$/i, val: null },
+    // 사람을 가리키는 말 + (명·이름·성명). '상품 이름'·'메뉴 이름'처럼 사람이 아닌 말 앞의 '이름'은 넣지 않는다
+    { kind: 'name', label: '이름', head: /^((고객|회원|수강생|원생|학생|학부모|보호자|예약자|주문자|구매자|입금자|결제자|수령인|수령자|받는\s?(분|사람)|보내는\s?(분|사람)|담당자|직원)\s?(명|이름|성명)?|이름|성명|name|customer\s?name)$/i, val: null },
   ];
   function detectPii(header, sample) {
     const h = String(header).trim();
@@ -134,7 +136,14 @@
   function mask(kind, v) {
     const s = String(v ?? '');
     if (!s.trim()) return s;
-    if (kind === 'phone') return s.replace(/^(\d{2,3})-?\d{3,4}-?(\d{4})$/, '$1-****-$2');
+    if (kind === 'phone') {
+      const m = s.replace(/^(\d{2,3})-?\d{3,4}-?(\d{4})$/, '$1-****-$2');
+      if (m !== s) return m;
+      // 띄어쓰기·국가번호·괄호 형식: 마지막 4자리만 남기고 숫자를 모두 가린다
+      const n = (s.match(/\d/g) || []).length;
+      let k = 0;
+      return s.replace(/\d/g, (d) => (k++ < n - 4 ? '*' : d));
+    }
     if (kind === 'email') return s.replace(/^(.)[^@]*@/, '$1***@');
     if (kind === 'rrn') return '******-*******';
     if (kind === 'account') return s.slice(0, 3) + '*'.repeat(Math.max(3, s.length - 3));
@@ -172,7 +181,7 @@
       // 숫자 열에 글자가 섞임 (예: "1,200원", "-", "없음")
       if (filled.length >= 3 && nums / filled.length >= 0.6 && nums < filled.length) {
         const bad = filled.filter((v) => !isNum(v));
-        issues.push({ kind: 'mixed', col: name, text: `'${name}' 열에 숫자가 아닌 값 ${bad.length}개 (예: ${[...new Set(bad)].slice(0, 2).map((x) => `"${String(x).slice(0, 10)}"`).join(', ')})` });
+        issues.push({ kind: 'mixed', col: name, text: `'${name}' 열에 숫자가 아닌 값 ${bad.length}개 (예: ${[...new Set(bad)].slice(0, 2).map((x) => `"${String(pii ? mask(pii.kind, x) : x).slice(0, 10)}"`).join(', ')})` });
       } else if (filled.length >= 3 && filled.filter(isNumLike).length / filled.length >= 0.8 && nums / filled.length < 0.6) {
         issues.push({ kind: 'unit', col: name, text: `'${name}' 열이 "원·개" 같은 글자 때문에 계산되지 않아요` });
       }
@@ -186,7 +195,9 @@
     const seen = new Map();
     let dup = 0;
     body.forEach((r) => {
-      const k = JSON.stringify(Array.from({ length: ncol }, (_, i) => String(r[i] ?? '').trim()));
+      const cellsOf = Array.from({ length: ncol }, (_, i) => String(r[i] ?? '').trim());
+      if (cellsOf.every((c) => c === '')) return; // 완전히 빈 행은 중복으로 세지 않는다
+      const k = JSON.stringify(cellsOf);
       if (seen.has(k)) dup++; else seen.set(k, 1);
     });
     if (dup) issues.unshift({ kind: 'dup', text: `완전히 같은 행이 ${dup}개 있어요` });

@@ -46,7 +46,7 @@ function doPost(e) {
         }
       }
       sheet.appendRow([
-        new Date(), safe_(v.name), safe_(v.contact), safe_(v.tools.join(', ')), safe_(v.types.join(', ')),
+        new Date(), safe_(v.name), contactCell_(v.contact), safe_(v.tools.join(', ')), safe_(v.types.join(', ')),
         safe_(v.exp), safe_(v.hours), safe_(v.link), safe_(v.answer), '검토 전', '',
       ]);
     } finally {
@@ -91,7 +91,7 @@ function validate_(v, raw) {
   if (raw.agree !== true) return '개인정보 수집·이용 동의가 필요해요';
   if (!v.name) return '이름 또는 활동명을 적어주세요';
   var email = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.contact);
-  var phone = /^01\d-?\d{3,4}-?\d{4}$/.test(v.contact);
+  var phone = /^01\d[- ]?\d{3,4}[- ]?\d{4}$/.test(v.contact); // 010 1234 5678처럼 띄어 써도 받는다 (solvers.js와 같은 기준)
   if (!email && !phone) return '이메일 또는 휴대폰 번호를 확인해주세요';
   if (!v.tools.length) return '다룰 수 있는 도구를 하나 이상 골라주세요';
   if (v.link && !/^https?:\/\/\S+$/.test(v.link)) return '링크는 http:// 또는 https://로 시작해야 해요';
@@ -101,7 +101,14 @@ function validate_(v, raw) {
 // 010-1234-5678 과 01012345678 을 같은 연락처로, 이메일은 대소문자 무시
 function contactKey_(c) {
   c = String(c || '').replace(/^'/, '').trim().toLowerCase();
-  return c.indexOf('@') >= 0 ? c : c.replace(/\D/g, '');
+  if (c.indexOf('@') >= 0) return c;
+  c = c.replace(/\D/g, '');
+  return /^1\d{8,9}$/.test(c) ? '0' + c : c; // 시트가 숫자로 바꿔 맨 앞 0이 빠진 휴대폰 번호
+}
+
+// 휴대폰 번호는 글자로 저장한다. 그냥 넣으면 시트가 01012345678을 숫자 1012345678로 바꿔 맨 앞 0이 사라진다
+function contactCell_(c) {
+  return c.indexOf('@') >= 0 ? safe_(c) : "'" + c;
 }
 
 // 시트에서 수식으로 실행되지 않게 = + - @ 로 시작하는 값 앞에 ' 를 붙인다
