@@ -33,7 +33,7 @@ function makeEnv({ sheetsLike = false, hasSheet = true, lockOk = true, notify = 
   const post = (obj) => JSON.parse(ctx.doPost({ postData: { contents: typeof obj === 'string' ? obj : JSON.stringify(obj) } }).body);
   return { ctx, rows, post, mails, cache };
 }
-const ok = (over = {}) => ({ name: '김해결', contact: '010-1234-5678', tools: ['formula'], types: ['merge'], exp: '1~3년', hours: '5~10시간', link: '', answer: '', agree: true, website: '', ...over });
+const ok = (over = {}) => ({ name: '김해결', contact: '010-1234-5678', tools: ['formula'], types: ['merge'], exp: '1~3년', hours: '5~10시간', link: '', answer: '', age14: true, agree: true, website: '', ...over });
 
 suite('Code.gs · 정상 저장', () => {
   test('doGet은 배포 확인용 응답을 준다', () => {
@@ -80,6 +80,8 @@ suite('Code.gs · 정상 저장', () => {
 
 suite('Code.gs · 입력 검증', () => {
   const bad = (over) => makeEnv().post(ok(over));
+  test('만 14세 확인이 없으면 거절 (D5)', () => assert.equal(bad({ age14: undefined }).error, 'invalid'));
+  test('만 14세 확인 값이 문자열 "true"면 거절', () => assert.equal(bad({ age14: 'true' }).error, 'invalid'));
   test('동의가 없으면 거절', () => assert.equal(bad({ agree: undefined }).error, 'invalid'));
   test('동의 값이 문자열 "true"면 거절 (정확히 true만)', () => assert.equal(bad({ agree: 'true' }).error, 'invalid'));
   test('이름이 비면 거절', () => assert.equal(bad({ name: '   ' }).error, 'invalid'));

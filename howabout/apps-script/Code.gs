@@ -6,7 +6,7 @@
  *       실행 사용자 "나", 액세스 권한 "모든 사용자"로 배포합니다.
  *       나온 웹 앱 URL(…/exec)을 solvers.html의 <meta name="ha-sheet-endpoint">에 넣으세요.
  *
- * 받는 값(JSON, text/plain 본문): name, contact, tools[], types[], exp, hours, link, answer, agree, website(빈 값이어야 함)
+ * 받는 값(JSON, text/plain 본문): name, contact, tools[], types[], exp, hours, link, answer, age14, agree, website(빈 값이어야 함)
  * 돌려주는 값: { ok: true } 또는 { ok: false, error: 'invalid' | 'duplicate' | 'busy' | 'server', message }
  */
 
@@ -90,6 +90,7 @@ function clean_(d) {
 }
 
 function validate_(v, raw) {
+  if (raw.age14 !== true) return '만 14세 이상만 등록할 수 있어요'; // D5: 법정대리인 동의 대상(만 14세 미만)은 받지 않는다
   if (raw.agree !== true) return '개인정보 수집·이용 동의가 필요해요';
   if (!v.name) return '이름 또는 활동명을 적어주세요';
   var email = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.contact);

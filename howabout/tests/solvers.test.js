@@ -5,12 +5,13 @@ const { openBrowser } = require('./browser');
 const { read } = require('./load');
 
 async function fill(page, v = {}) {
-  const d = { name: '김해결', contact: '010-1234-5678', tools: ['formula'], agree: true, link: '', ...v };
+  const d = { name: '김해결', contact: '010-1234-5678', tools: ['formula'], age: true, agree: true, link: '', ...v };
   await page.fill('#f-name', d.name);
   await page.fill('#f-contact', d.contact);
   for (const t of d.tools) await page.check(`#f-tools input[value="${t}"]`);
   if (d.link) await page.fill('#f-link', d.link);
   if (d.answer) await page.fill('#f-answer', d.answer);
+  if (d.age) await page.check('#f-age');
   if (d.agree) await page.check('#f-agree');
 }
 const submit = async (page) => { await page.click('#form [type=submit]'); await page.waitForTimeout(50); return page.textContent('#f-err'); };
@@ -74,6 +75,7 @@ suite('solvers.html · 사전 등록 (브라우저 저장 모드)', () => {
   test('연락처 형식이 틀리면 막는다', async ({ b }) => { const p = await fresh(b); await fill(p, { contact: '1234' }); assert.match(await submit(p), /연락처|이메일/); });
   test('도구를 안 고르면 막는다', async ({ b }) => { const p = await fresh(b); await fill(p, { tools: [] }); assert.match(await submit(p), /도구/); });
   test('링크가 http로 시작하지 않으면 막는다', async ({ b }) => { const p = await fresh(b); await fill(p, { link: 'blog.naver.com/me' }); assert.match(await submit(p), /링크/); });
+  test('만 14세 확인을 안 하면 막는다 (D5)', async ({ b }) => { const p = await fresh(b); await fill(p, { age: false }); assert.match(await submit(p), /만 14세/); });
   test('동의하지 않으면 막는다', async ({ b }) => { const p = await fresh(b); await fill(p, { agree: false }); assert.match(await submit(p), /동의/); });
   test('올바르게 내면 완료 화면과 연락 방법(문자)을 보여준다', async ({ b }) => {
     const p = await fresh(b); await fill(p); await submit(p);
@@ -145,6 +147,7 @@ suite('solvers.html · 사전 등록 (구글 시트 연결 모드)', () => {
     assert.equal(p.sent.length, 1);
     assert.deepEqual(p.sent[0].tools, ['pq', 'gas']);
     assert.equal(p.sent[0].agree, true);
+    assert.equal(p.sent[0].age14, true);
     assert.equal(p.sent[0].website, '');
   });
   test('보내는 동안 버튼을 막아 두 번 제출되지 않는다', async ({ open }) => {

@@ -93,6 +93,7 @@
     if (!isEmail && !isPhone) return err('이메일 또는 휴대폰 번호를 확인해주세요', f.contact);
     if (!v.tools.length) return err('다룰 수 있는 도구를 하나 이상 골라주세요');
     if (v.link && !/^https?:\/\//.test(v.link)) return err('링크는 http:// 또는 https://로 시작해야 해요', f.link);
+    if (!$('#f-age').checked) return err('만 14세 이상만 등록할 수 있어요', $('#f-age')); // D5
     if (!$('#f-agree').checked) return err('개인정보 수집·이용에 동의해주세요', $('#f-agree'));
     $('#f-err').textContent = '';
     const done = () => {
@@ -113,7 +114,7 @@
     // 구글 시트로 전송 (Apps Script 웹 앱). text/plain 본문이라 사전 요청(CORS preflight) 없이 보낼 수 있다.
     const btn = f.querySelector('[type=submit]');
     btn.disabled = true; btn.textContent = '보내는 중…';
-    fetch(ENDPOINT, { method: 'POST', body: JSON.stringify({ ...v, agree: true, website: f.website.value }) })
+    fetch(ENDPOINT, { method: 'POST', body: JSON.stringify({ ...v, age14: true, agree: true, website: f.website.value }) })
       .then((r) => r.json())
       .then((res) => {
         if (res.ok) { keep(true); done(); return; }
