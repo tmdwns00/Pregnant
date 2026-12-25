@@ -95,7 +95,7 @@
     const done = () => {
       f.hidden = true;
       $('#done').hidden = false;
-      $('#done-msg').textContent = `${v.name}님, 검토 후 ${isEmail ? '이메일' : '문자'}로 연락드릴게요.${v.answer ? ' 남겨주신 제안도 잘 읽어볼게요.' : ''}`;
+      $('#done-msg').textContent = `${v.name}님, 검토 후 7일 안에 ${isEmail ? '이메일' : '문자'}로 선정 결과를 연락드릴게요.${v.answer ? ' 남겨주신 제안도 잘 읽어볼게요.' : ''}`;
       $('#done').scrollIntoView({ behavior: 'smooth', block: 'center' });
     };
     const keep = (sent) => { const l = load(); l.push({ ...v, at: new Date().toISOString(), sent }); localStorage.setItem(KEY, JSON.stringify(l)); };
