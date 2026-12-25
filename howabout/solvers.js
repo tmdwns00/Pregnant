@@ -12,14 +12,17 @@
   const pct = (r) => Math.round(r * 100) + '%';
 
   // ▼ 창립 해결사 혜택 — 사업 결정이 필요한 초안. 확정 전에는 draft: true로 두면 "(안)"으로 표시된다.
+  // F1 확정 (2026-12-25): 첫 5건 5% + 배지 + 첫 주 우선 공개 + 1:1 제안 피드백
   const FOUNDING = {
-    draft: true,
+    draft: false,
     title: '창립 해결사 혜택',
     items: [
-      ['첫 3개월 수수료 5%', `기본 ${pct(D.FEE_RATE)} 대신`],
-      ['"창립 해결사" 배지', '문제 카드 제안 목록에 계속 표시'],
-      ['오픈 첫 주 문제 우선 공개', '등록한 유형의 문제를 먼저 알림'],
+      ['첫 5건 수수료 5%', `기본 ${pct(D.FEE_RATE)} 대신, 베타 시작 후 6개월 안에`],
+      ['"창립 해결사" 배지', '제안 목록에 완료 건수·평점과 함께 표시'],
+      ['베타 첫 주 문제 먼저 보기', '등록한 유형의 문제를 먼저 알림'],
+      ['운영팀 1:1 제안 피드백', '첫 제안 3건까지'],
     ],
+    note: '선정된 창립 해결사(베타 첫 그룹)에게 적용돼요.',
   };
 
   // 문제 유형
@@ -64,8 +67,8 @@
 
   $('#founding').innerHTML = `
     <h3>🌱 ${esc(FOUNDING.title)}${FOUNDING.draft ? ' <span class="badge warn">(안) 확정 전</span>' : ''}</h3>
-    <div class="grid3">${FOUNDING.items.map(([a, b]) => `<div><b>${esc(a)}</b><p class="muted sm">${esc(b)}</p></div>`).join('')}</div>
-    ${FOUNDING.draft ? '<p class="muted sm">사전 등록자 대상 혜택은 오픈 전에 확정해 안내드려요.</p>' : ''}`;
+    <div class="grid3 founding-items">${FOUNDING.items.map(([a, b]) => `<div><b>${esc(a)}</b><p class="muted sm">${esc(b)}</p></div>`).join('')}</div>
+    ${FOUNDING.draft ? '<p class="muted sm">사전 등록자 대상 혜택은 오픈 전에 확정해 안내드려요.</p>' : `<p class="muted sm">${esc(FOUNDING.note)}</p>`}`;
 
   if (ENDPOINT) $('#f-note').textContent = '신청 내용은 하우어바웃 운영팀만 볼 수 있는 시트에 저장돼요.';
 

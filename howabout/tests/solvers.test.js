@@ -39,9 +39,11 @@ suite('solvers.html · 화면', () => {
     await p.dispatchEvent('#c-count', 'input');
     assert.equal(await p.textContent('#c-net'), '2,250,000원');
   });
-  test('혜택이 초안이면 "(안) 확정 전" 표시', async ({ b }) => {
+  test('확정된 창립 혜택 4개가 보이고 "(안)" 표시는 없다 (F1)', async ({ b }) => {
     const p = await b.page(); await p.goto(b.base + '/solvers.html');
-    assert.match(await p.textContent('#founding'), /\(안\) 확정 전/);
+    const t = await p.textContent('#founding');
+    assert.doesNotMatch(t, /\(안\) 확정 전/);
+    for (const k of ['첫 5건 수수료 5%', '창립 해결사', '첫 주', '1:1 제안 피드백']) assert.ok(t.includes(k), k);
   });
   test('개인정보 "내용 보기"를 누르면 수집 항목·목적·보유 기간이 보인다', async ({ b }) => {
     const p = await b.page(); await p.goto(b.base + '/solvers.html');

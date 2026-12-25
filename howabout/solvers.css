@@ -115,6 +115,7 @@ label.chip:focus-within { outline: 2px solid var(--accent); }
 .money { font-size: clamp(30px, 4vw, 42px); font-weight: 800; margin: 0 0 4px; color: var(--accent-strong); letter-spacing: -1px; }
 input[type=range] { width: 100%; accent-color: var(--accent); }
 .founding { margin-top: 24px; border: 2px dashed var(--accent); border-radius: 22px; padding: 22px 26px; }
+.founding-items { grid-template-columns: repeat(2, 1fr); }
 .founding .grid3 > div { background: var(--surface); border-radius: 14px; padding: 14px; }
 .founding p { margin: 2px 0 0; }
 
