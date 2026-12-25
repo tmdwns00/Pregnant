@@ -61,6 +61,21 @@ suite('Code.gs · 정상 저장', () => {
   test('알림 메일 주소가 비어 있으면 메일을 보내지 않는다', () => {
     const e = makeEnv(); e.post(ok()); assert.equal(e.mails.length, 0);
   });
+  test('알림 메일에는 이름·연락처 등 신청 내용이 들어가지 않는다 (D4)', () => {
+    const e = makeEnv({ notify: 'ops@example.com' });
+    assert.equal(e.post(ok({ name: '김알림', contact: '010-9876-5432' })).ok, true);
+    assert.equal(e.mails.length, 1);
+    const [to, subject, body] = e.mails[0];
+    assert.equal(to, 'ops@example.com');
+    const all = subject + '\n' + body;
+    for (const k of ['김알림', '9876', '5432']) assert.ok(!all.includes(k), k);
+    assert.match(subject, /새 해결사 신청 1건/);
+  });
+  test('중복 신청은 알림 메일을 보내지 않는다', () => {
+    const e = makeEnv({ notify: 'ops@example.com' });
+    e.post(ok()); e.post(ok());
+    assert.equal(e.mails.length, 1);
+  });
 });
 
 suite('Code.gs · 입력 검증', () => {

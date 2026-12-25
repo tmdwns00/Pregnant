@@ -12,7 +12,7 @@
 
 var SHEET_NAME = '신청';
 var MAX_PER_MINUTE = 30;          // 전체 신청 속도 제한 (봇 대량 등록 방지)
-var NOTIFY_EMAIL = '';            // 새 신청을 메일로 받으려면 주소를 넣으세요 (처음 한 번 메일 권한 승인 필요)
+var NOTIFY_EMAIL = '';            // 서비스 전용 이메일을 넣으면 새 신청 알림을 받아요 (본문에 개인정보 없음, 처음 한 번 메일 권한 승인 필요)
 
 function doPost(e) {
   try {
@@ -54,7 +54,9 @@ function doPost(e) {
     }
 
     if (NOTIFY_EMAIL) {
-      MailApp.sendEmail(NOTIFY_EMAIL, '[하우어바웃] 해결사 사전 등록: ' + v.name, v.name + '\n도구: ' + v.tools.join(', ') + '\n유형: ' + v.types.join(', '));
+      // D4: 메일함에 개인정보 사본이 남지 않도록 이름·연락처·도구 등 신청 내용은 넣지 않는다
+      MailApp.sendEmail(NOTIFY_EMAIL, '[하우어바웃] 새 해결사 신청 1건',
+        "새 사전 등록이 1건 들어왔어요.\n내용은 시트의 '" + SHEET_NAME + "' 탭에서 확인하고, 7일 안에 선정 결과를 연락해주세요.");
     }
     return json_({ ok: true });
   } catch (err) {
