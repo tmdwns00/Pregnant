@@ -75,6 +75,9 @@
   // 개인정보 안내
   $('#privacy-toggle').addEventListener('click', () => { const p = $('#privacy'); p.hidden = !p.hidden; });
 
+  // 유입 경로 (B2): 공유 링크에 붙인 ?from=채널명 을 읽는다. 영문·숫자·-·_ 30자까지만 받고 나머지는 버린다
+  const REF = ((p) => (/^[a-z0-9_-]{1,30}$/i.test(p) ? p.toLowerCase() : ''))(new URLSearchParams(location.search).get('from') || '');
+
   // 신청
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; } };
   $('#form').addEventListener('submit', (e) => {
@@ -85,6 +88,7 @@
       tools: [...f.querySelectorAll('[name=tools]:checked')].map((i) => i.value),
       types: [...f.querySelectorAll('[name=types]:checked')].map((i) => i.value),
       exp: f.exp.value, hours: f.hours.value, link: f.link.value.trim(), answer: f.answer.value.trim(),
+      source: f.source.value, ref: REF,
     };
     const err = (m, el) => { $('#f-err').textContent = m; if (el) el.focus(); return false; };
     if (!v.name) return err('이름 또는 활동명을 적어주세요', f.name);
@@ -130,7 +134,7 @@
     const list = load().map((r) => ({ ...r, tools: r.tools.map(nameOf), types: r.types.map(nameOf) }));
     const box = document.createElement('section');
     box.className = 'wrap section admin';
-    const cols = ['at', 'name', 'contact', 'tools', 'types', 'exp', 'hours', 'link', 'answer'];
+    const cols = ['at', 'name', 'contact', 'tools', 'types', 'exp', 'hours', 'link', 'answer', 'source', 'ref'];
     box.innerHTML = `<h2>신청 목록 (운영자용) <span class="muted">${list.length}</span></h2>
       <button class="btn sm" id="csv">CSV 내려받기</button>
       <div class="tablewrap"><table class="sheet"><tr>${cols.map((c) => `<th>${c}</th>`).join('')}</tr>

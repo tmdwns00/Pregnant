@@ -120,17 +120,17 @@ suite('solvers.html · 사전 등록 (구글 시트 연결 모드)', () => {
   before(async () => {
     const b = await openBrowser();
     const html = read('solvers.html').replace('<meta name="ha-sheet-endpoint" content="">', `<meta name="ha-sheet-endpoint" content="${ENDPOINT}">`);
-    const open = async (reply) => {
+    const open = async (reply, qs = '') => {
       const p = await b.page();
       p.sent = [];
-      await p.route('**/solvers.html', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: html }));
+      await p.route('**/solvers.html*', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: html }));
       await p.route(ENDPOINT, async (r) => {
         p.sent.push(JSON.parse(r.request().postData()));
         if (reply === 'abort') return r.abort();
         await new Promise((res) => setTimeout(res, 150));
         return r.fulfill({ contentType: 'application/json', body: JSON.stringify(reply), headers: { 'access-control-allow-origin': '*' } });
       });
-      await p.goto(b.base + '/solvers.html');
+      await p.goto(b.base + '/solvers.html' + qs);
       return p;
     };
     return { b, open };
@@ -149,6 +149,20 @@ suite('solvers.html · 사전 등록 (구글 시트 연결 모드)', () => {
     assert.equal(p.sent[0].agree, true);
     assert.equal(p.sent[0].age14, true);
     assert.equal(p.sent[0].website, '');
+    assert.equal(p.sent[0].source, '');
+    assert.equal(p.sent[0].ref, '');
+  });
+  test('유입 경로: 고른 "알게 된 경로"와 링크의 ?from= 값을 함께 보낸다 (B2)', async ({ open }) => {
+    const p = await open({ ok: true }, '?from=Cafe-Excel_01'); await fill(p);
+    await p.selectOption('#f-source', '커뮤니티·카페'); await submit(p);
+    await p.waitForSelector('#done:not([hidden])');
+    assert.equal(p.sent[0].source, '커뮤니티·카페');
+    assert.equal(p.sent[0].ref, 'cafe-excel_01');
+  });
+  test('유입 경로: 형식이 다른 ?from= 값은 버린다', async ({ open }) => {
+    const p = await open({ ok: true }, '?from=' + encodeURIComponent('<script>x')); await fill(p); await submit(p);
+    await p.waitForSelector('#done:not([hidden])');
+    assert.equal(p.sent[0].ref, '');
   });
   test('보내는 동안 버튼을 막아 두 번 제출되지 않는다', async ({ open }) => {
     const p = await open({ ok: true }); await fill(p);

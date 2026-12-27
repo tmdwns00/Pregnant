@@ -7,7 +7,7 @@ const { read, loadBrowser } = require('./load');
 // 구글 시트 흉내. sheetsLike=true면 실제 시트처럼 숫자로만 된 문자열을 숫자로 바꿔 저장한다
 // (예: "01012345678" → 1012345678). 앞에 '가 붙은 값은 '를 떼고 글자로 저장한다.
 function makeEnv({ sheetsLike = false, hasSheet = true, lockOk = true, notify = '' } = {}) {
-  const rows = [['신청 시각', '이름', '연락처', '도구', '유형', '경력', '시간', '링크', '답변', '상태', '메모']];
+  const rows = [['신청 시각', '이름', '연락처', '도구', '유형', '경력', '시간', '링크', '답변', '상태', '메모', '알게 된 경로', '유입 링크']];
   const store = (v) => {
     if (!sheetsLike || typeof v !== 'string') return v;
     if (v.startsWith("'")) return v.slice(1);
@@ -40,12 +40,12 @@ suite('Code.gs · 정상 저장', () => {
     const { ctx } = makeEnv();
     assert.deepEqual(JSON.parse(ctx.doGet().body), { ok: true, service: 'howabout-solvers' });
   });
-  test('올바른 신청은 11칸 한 줄로 저장되고 상태는 "검토 전"', () => {
+  test('올바른 신청은 13칸 한 줄로 저장되고 (B2로 경로 2칸 추가) 상태는 "검토 전"', () => {
     const e = makeEnv();
     assert.deepEqual(e.post(ok()), { ok: true });
     assert.equal(e.rows.length, 2);
     const r = e.rows[1];
-    assert.equal(r.length, 11);
+    assert.equal(r.length, 13);
     assert.equal(r[1], '김해결');
     assert.equal(r[3], '엑셀 수식');
     assert.equal(r[4], '여러 파일 합치기');
@@ -178,5 +178,24 @@ suite('Code.gs ↔ 랜딩 폼 선택지 일치', () => {
   });
   test('폼의 가능 시간 선택지가 서버 목록과 같다', () => {
     assert.deepEqual(opts('f-hours'), JSON.parse(vm.runInContext('JSON.stringify(HOURS.slice(1))', e.ctx)));
+  });
+});
+
+suite('Code.gs · 유입 경로 (B2)', () => {
+  const saved = (over) => { const e = makeEnv(); e.post(ok(over)); return e.rows[1]; };
+  test('알게 된 경로와 유입 링크를 상태·메모 뒤 12·13번째 열에 저장한다', () => {
+    const r = saved({ source: '검색', ref: 'Blog-01' });
+    assert.equal(r[9], '검토 전');
+    assert.equal(r[11], '검색');
+    assert.equal(r[12], 'blog-01');
+  });
+  test('목록에 없는 경로 값은 버린다', () => assert.equal(saved({ source: '=HYPERLINK("x")' })[11], ''));
+  test('형식이 다른 유입 링크 값은 버린다', () => {
+    assert.equal(saved({ ref: '=cmd|x' })[12], '');
+    assert.equal(saved({ ref: 'a'.repeat(31) })[12], '');
+  });
+  test('경로를 안 보내도 신청은 저장된다 (선택 항목)', () => {
+    const e = makeEnv(); const res = e.post(ok());
+    assert.equal(res.ok, true); assert.equal(e.rows[1][11], ''); assert.equal(e.rows[1][12], '');
   });
 });

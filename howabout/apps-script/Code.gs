@@ -6,7 +6,8 @@
  *       실행 사용자 "나", 액세스 권한 "모든 사용자"로 배포합니다.
  *       나온 웹 앱 URL(…/exec)을 solvers.html의 <meta name="ha-sheet-endpoint">에 넣으세요.
  *
- * 받는 값(JSON, text/plain 본문): name, contact, tools[], types[], exp, hours, link, answer, age14, agree, website(빈 값이어야 함)
+ * 받는 값(JSON, text/plain 본문): name, contact, tools[], types[], exp, hours, link, answer, source, ref, age14, agree, website(빈 값이어야 함)
+ * 시트 열 순서: 신청 시각, 이름, 연락처, 도구, 유형, 경력, 가능 시간, 링크, 답변, 상태, 메모, 알게 된 경로, 유입 링크
  * 돌려주는 값: { ok: true } 또는 { ok: false, error: 'invalid' | 'duplicate' | 'busy' | 'server', message }
  */
 
@@ -47,7 +48,7 @@ function doPost(e) {
       }
       sheet.appendRow([
         new Date(), safe_(v.name), contactCell_(v.contact), safe_(v.tools.join(', ')), safe_(v.types.join(', ')),
-        safe_(v.exp), safe_(v.hours), safe_(v.link), safe_(v.answer), '검토 전', '',
+        safe_(v.exp), safe_(v.hours), safe_(v.link), safe_(v.answer), '검토 전', '', v.source, v.ref,
       ]);
     } finally {
       lock.releaseLock();
@@ -73,6 +74,7 @@ var TOOL_NAMES = { formula: '엑셀 수식', pivot: '피벗 테이블', pq: '파
 var TYPE_NAMES = { merge: '여러 파일 합치기', clean: '중복·오류 정리', formula: '수식·자동 계산', report: '보고서·대시보드', stock: '재고·주문 관리 시트' };
 var EXP = ['', '1년 미만', '1~3년', '3~7년', '7년 이상'];
 var HOURS = ['', '5시간 미만', '5~10시간', '10~20시간', '20시간 이상 (전업)'];
+var SOURCES = ['', '지인 소개', '커뮤니티·카페', '블로그·SNS', '검색', '재능마켓·구인 글', '기타']; // B2 알게 된 경로
 
 function clean_(d) {
   var str = function (x, n) { return String(x == null ? '' : x).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n); };
@@ -86,6 +88,8 @@ function clean_(d) {
     exp: EXP.indexOf(str(d.exp, 20)) >= 0 ? str(d.exp, 20) : '',
     hours: HOURS.indexOf(str(d.hours, 30)) >= 0 ? str(d.hours, 30) : '',
     link: str(d.link, 200), answer: String(d.answer == null ? '' : d.answer).trim().slice(0, 500),
+    source: SOURCES.indexOf(str(d.source, 20)) >= 0 ? str(d.source, 20) : '',
+    ref: /^[a-z0-9_-]{1,30}$/i.test(str(d.ref, 31)) ? str(d.ref, 31).toLowerCase() : '', // B2 ?from= 값. 형식이 다르면 버린다
   };
 }
 
